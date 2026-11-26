@@ -1,0 +1,160 @@
+local addonName, ns = ...
+
+local STRINGS = {
+    enUS = {
+        ADDON_SUBTITLE = "Dynamic quest mob bar with target, ping (if enabled in game), and raid marker.",
+        HEADER_DRAG = "Quest Mobs (Drag)",
+        SEC_BEHAVIOR = "Behavior & Target Actions",
+        SEC_LAYOUT = "Bar & Timer",
+
+        OPT_ENABLED = "Enable Addon",
+        OPT_LOCKED = "Lock Bar (not movable)",
+        OPT_PING_ENABLED = "Send ping on click",
+        OPT_PING_HINT = "(Only works when pings are enabled in game settings)",
+        OPT_PING_TYPE = "Ping Type",
+        OPT_MARKER_ENABLED = "Set raid marker on living target",
+        OPT_MARKER = "Marker",
+        OPT_ROTATE_MARKERS = "Cycle raid markers (1-8)",
+        OPT_SKIP_TAPPED = "Do not mark already tapped mobs",
+        OPT_LANGUAGE = "Language",
+        OPT_DEBUG = "Show debug messages in chat",
+        OPT_ORIENTATION = "Orientation",
+        OPT_TIMEOUT = "Hide Timeout (sec)",
+        OPT_MAX_BUTTONS = "Max Buttons",
+        OPT_BUTTON_SIZE = "Button Size",
+
+        PING_auto = "Auto (Smart)",
+        PING_attack = "Attack",
+        PING_warning = "Warning",
+        PING_assist = "Assist",
+        PING_onmyway = "On My Way",
+
+        MARKER_1 = "Star",
+        MARKER_2 = "Circle",
+        MARKER_3 = "Diamond",
+        MARKER_4 = "Triangle",
+        MARKER_5 = "Moon",
+        MARKER_6 = "Square",
+        MARKER_7 = "Cross",
+        MARKER_8 = "Skull",
+
+        ORIENT_HORIZONTAL = "Horizontal",
+        ORIENT_VERTICAL = "Vertical",
+
+        LANG_AUTO = "Auto (Client)",
+        LANG_deDE = "Deutsch",
+        LANG_enUS = "English",
+
+        BTN_TEST = "Toggle Test Mobs",
+        BTN_RESET = "Reset Position",
+        SLASH_HINT = "Commands: /aqtm, /aqtm test, /aqtm lock, /aqtm ping, /aqtm apicheck",
+
+        TT_LEFT_TARGET = "Left-click: Target",
+        TT_PLUS_PING = " + Ping",
+        TT_PLUS_MARKER = " + Marker",
+        TT_RIGHT_DISMISS = "Right-click: Remove from bar",
+
+        MSG_LOCKED = "Bar locked.",
+        MSG_UNLOCKED = "Bar unlocked.",
+        MSG_PING_ON = "Ping: ON",
+        MSG_PING_OFF = "Ping: OFF",
+        MSG_DEBUG_ON = "Debug: ON",
+        MSG_DEBUG_OFF = "Debug: OFF",
+        MSG_POS_RESET = "Position reset.",
+        MSG_TEST_ON_NEARBY = "Test mode enabled (%d nearby mob(s) added).",
+        MSG_TEST_ON_FALLBACK = "Test mode enabled (no nearby mobs found, using dummy mobs).",
+        MSG_TEST_OFF = "Test mode disabled.",
+
+        TEST_QUEST_TITLE = "Test Quest",
+        TEST_OBJECTIVE = "Test Target",
+    },
+
+    deDE = {
+        ADDON_SUBTITLE = "Dynamische Questmob-Leiste mit Target, Ping (sofern im Spiel aktiv) und Raid-Marker.",
+        HEADER_DRAG = "Questmobs (Ziehen)",
+        SEC_BEHAVIOR = "Verhalten & Ziel-Aktionen",
+        SEC_LAYOUT = "Leiste & Timer",
+
+        OPT_ENABLED = "Addon aktivieren",
+        OPT_LOCKED = "Leiste sperren (nicht verschiebbar)",
+        OPT_PING_ENABLED = "Ping beim Anklicken senden",
+        OPT_PING_HINT = "(Funktioniert nur, wenn Pings allgemein aktiv sind)",
+        OPT_PING_TYPE = "Ping-Typ",
+        OPT_MARKER_ENABLED = "Raid-Marker auf lebendes Ziel setzen",
+        OPT_MARKER = "Marker",
+        OPT_ROTATE_MARKERS = "Raid-Marker durchrotieren (1-8)",
+        OPT_SKIP_TAPPED = "Bereits getaggte Mobs nicht markieren",
+        OPT_LANGUAGE = "Sprache",
+        OPT_DEBUG = "Debug-Meldungen im Chat anzeigen",
+        OPT_ORIENTATION = "Ausrichtung",
+        OPT_TIMEOUT = "Ausblend-Timeout (Sek.)",
+        OPT_MAX_BUTTONS = "Max. Buttons",
+        OPT_BUTTON_SIZE = "Button-Groesse",
+
+        PING_auto = "Auto (Smart)",
+        PING_attack = "Angreifen (Attack)",
+        PING_warning = "Warnung (Warning)",
+        PING_assist = "Unterstuetzen (Assist)",
+        PING_onmyway = "Unterwegs (On My Way)",
+
+        MARKER_1 = "Stern",
+        MARKER_2 = "Kreis",
+        MARKER_3 = "Diamant",
+        MARKER_4 = "Dreieck",
+        MARKER_5 = "Mond",
+        MARKER_6 = "Quadrat",
+        MARKER_7 = "Kreuz",
+        MARKER_8 = "Totenkopf",
+
+        ORIENT_HORIZONTAL = "Horizontal",
+        ORIENT_VERTICAL = "Vertikal",
+
+        LANG_AUTO = "Auto (Client)",
+        LANG_deDE = "Deutsch",
+        LANG_enUS = "English",
+
+        BTN_TEST = "Test-Mobs umschalten",
+        BTN_RESET = "Position zuruecksetzen",
+        SLASH_HINT = "Befehle: /aqtm, /aqtm test, /aqtm lock, /aqtm ping, /aqtm apicheck",
+
+        TT_LEFT_TARGET = "Linksklick: Anvisieren",
+        TT_PLUS_PING = " + Ping",
+        TT_PLUS_MARKER = " + Marker",
+        TT_RIGHT_DISMISS = "Rechtsklick: Aus Leiste entfernen",
+
+        MSG_LOCKED = "Leiste gesperrt.",
+        MSG_UNLOCKED = "Leiste entsperrt.",
+        MSG_PING_ON = "Ping: AN",
+        MSG_PING_OFF = "Ping: AUS",
+        MSG_DEBUG_ON = "Debug: AN",
+        MSG_DEBUG_OFF = "Debug: AUS",
+        MSG_POS_RESET = "Position zurueckgesetzt.",
+        MSG_TEST_ON_NEARBY = "Test-Modus aktiviert (%d Mob(s) aus der Naehe hinzugefuegt).",
+        MSG_TEST_ON_FALLBACK = "Test-Modus aktiviert (keine Mobs in der Naehe gefunden, nutze Platzhalter-Mobs).",
+        MSG_TEST_OFF = "Test-Modus deaktiviert.",
+
+        TEST_QUEST_TITLE = "Test-Quest",
+        TEST_OBJECTIVE = "Test-Ziel",
+    },
+}
+
+function ns.GetActiveLocale()
+    if ns.db and ns.db.language and ns.db.language ~= "AUTO" then
+        if STRINGS[ns.db.language] then
+            return ns.db.language
+        end
+    end
+    local clientLocale = GetLocale and GetLocale() or "enUS"
+    if clientLocale == "deDE" then
+        return "deDE"
+    end
+    return "enUS"
+end
+
+ns.L = setmetatable({}, {
+    __index = function(_, key)
+        local loc = ns.GetActiveLocale()
+        local tbl = STRINGS[loc] or STRINGS.enUS
+        return tbl[key] or STRINGS.enUS[key] or tostring(key)
+    end,
+})

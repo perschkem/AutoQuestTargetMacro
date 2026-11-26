@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: AutoQuestTargetMacro
+## Notes: Dynamic action bar showing portraits of nearby quest mobs (Target, Raid Marker & Ping).
+## Notes-deDE: Dynamische Leiste mit Portraits von Questmobs in der Naehe (Target, Raid-Marker & Ping).
+## Author: Max
+## Version: 0.2.0
+## SavedVariables: AutoQuestTargetMacroDB
+
+Config.lua
+Localization.lua
+Core.lua
+UI.lua
+Settings.lua
