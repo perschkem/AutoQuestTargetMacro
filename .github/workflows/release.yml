@@ -1,0 +1,45 @@
+name: Release Addon
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag name to release (e.g. v0.2.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Package addon zip
+        env:
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p dist/AutoQuestTargetMacro
+          cp AutoQuestTargetMacro.toc *.lua README.md dist/AutoQuestTargetMacro/
+          (cd dist && zip -r "AutoQuestTargetMacro-${TAG_NAME}.zip" AutoQuestTargetMacro)
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          ZIP_FILE="dist/AutoQuestTargetMacro-${TAG_NAME}.zip"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$ZIP_FILE" --clobber
+          else
+            gh release create "$TAG_NAME" "$ZIP_FILE" \
+              --title "AutoQuestTargetMacro ${TAG_NAME}" \
+              --generate-notes
+          fi
