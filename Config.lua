@@ -10,8 +10,6 @@ ns.DEFAULTS = {
     pingType = "auto",        -- "auto", "attack", "warning", "assist", "onmyway"
 
     raidMarkerEnabled = true, -- Marker beim Klick auf einen Button setzen
-    autoMarkOnTarget = true,  -- Marker auch setzen, wenn ein Questmob auf anderem Weg ins Ziel genommen wird
-    markMode = "direct",      -- "direct" = SetRaidTarget nach dem Anvisieren, "macro" = /tm im Makro
     raidMarker = 8,           -- 8 = Totenkopf
     rotateMarkers = false,
     skipTapped = true,        -- Mobs, die schon jemand anderem gehoeren, nicht markieren

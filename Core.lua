@@ -10,7 +10,6 @@ local negativeCache = {} -- [mobName] = GetTime() des letzten Scans ohne offenes
 local dismissedUntil = {} -- [mobName] = GetTime(), bis zu der ein per Rechtsklick entfernter Mob ignoriert wird
 local NEGATIVE_TTL = 3
 local nextMarkerIndex = 8
-local MARK_GUARD_SECONDS = 1.0
 
 local function LineType(name, fallback)
     if Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType[name] then
@@ -607,66 +606,6 @@ function ns.IsMobAlreadyMarked(mobName)
     return total > 0 and marked == total
 end
 
-local lastMarkTime = 0
-
--- Setzt einen Marker auf das aktuelle Ziel - aber nur, wenn es noch KEINEN hat.
--- (/tm bzw. SetRaidTarget mit demselben Marker entfernt ihn wieder = Toggle!)
-function ns.TryMarkTarget(expectedName, context)
-    if not ns.db or not ns.db.raidMarkerEnabled or ns.db.markMode ~= "direct" then
-        return false
-    end
-    if not SetRaidTarget then
-        return false
-    end
-    local now = GetTime()
-    if (now - lastMarkTime) < MARK_GUARD_SECONDS then
-        return false -- Server hat den letzten Marker evtl. noch nicht bestaetigt
-    end
-    if not ns.IsAttackableNPC("target") then
-        return false
-    end
-    local targetName = ns.SafeUnitName("target")
-    if expectedName and targetName and targetName ~= expectedName then
-        return false
-    end
-    if ns.db.skipTapped and ns.SafeBool(UnitIsTapDenied, "target") == true then
-        ns.Debug("Ziel gehoert schon jemand anderem, kein Marker.")
-        return false
-    end
-    if ns.UnitHasRaidMarker("target") ~= false then
-        return false -- schon markiert (oder unbekannt): nicht anfassen
-    end
-    local marker = ns.GetNextRaidMarker()
-    if not marker then
-        return false
-    end
-    lastMarkTime = now
-    -- Kontext merken, damit ein ADDON_ACTION_BLOCKED der richtigen Ursache zugeordnet wird
-    ns.lastMarkContext = context
-    local ok, err = pcall(SetRaidTarget, "target", marker)
-    if not ok then
-        ns.Debug("SetRaidTarget Fehler: " .. tostring(err))
-        return false
-    end
-    ns.Debug("Marker " .. marker .. " gesetzt auf " .. tostring(targetName))
-    if ns.db.rotateMarkers then
-        ns.AdvanceRaidMarkerRotation()
-    end
-    return true
-end
-
--- Wird von ADDON_ACTION_BLOCKED/FORBIDDEN aufgerufen, falls SetRaidTarget geschuetzt ist.
-local function HandleBlockedMarker(context)
-    if context == "auto" then
-        ns.db.autoMarkOnTarget = false
-        ns.Print(ns.L.MSG_AUTOMARK_BLOCKED)
-    else
-        ns.db.markMode = "macro"
-        ns.Print(ns.L.MSG_MARK_MACRO_FALLBACK)
-        ns.RequestBarUpdate()
-    end
-end
-
 ---------------------------------------------------------------------------
 -- Testmodus
 ---------------------------------------------------------------------------
@@ -750,7 +689,7 @@ function ns.RunApiCheck()
     ns.Print("C_NamePlate.GetNamePlates: " .. yn(C_NamePlate and C_NamePlate.GetNamePlates))
     ns.Print("Feindliche Namensplaketten an: " .. yn(GetCVarBool and GetCVarBool("nameplateShowEnemies")))
     ns.Print("Ping-System: " .. yn(ns.PingAvailable()))
-    ns.Print("SetRaidTarget: " .. yn(SetRaidTarget) .. "  Modus: " .. tostring(ns.db.markMode))
+    ns.Print("Marker: /tm im Makro-Button (kein SetRaidTarget)")
     ns.Print("Secret Values aktiv: " .. yn(type(issecretvalue) == "function"))
     ns.Print("Spielername: " .. tostring(playerName) .. " / Nachname: " .. tostring(playerSurname))
     local n = 0
@@ -901,15 +840,6 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         ns.InspectUnit("mouseover", true)
     elseif event == "PLAYER_TARGET_CHANGED" then
         ns.InspectUnit("target", true)
-        local name = ns.SafeUnitName("target")
-        local pending = ns.pendingMark
-        ns.pendingMark = nil
-        if pending and (GetTime() - pending.time) < 1.5 then
-            ns.TryMarkTarget(pending.name, "click")
-        elseif ns.db and ns.db.autoMarkOnTarget and name and ns.trackedMobs[name]
-            and not ns.trackedMobs[name].isTest then
-            ns.TryMarkTarget(name, "auto")
-        end
         ns.UpdateTargetHighlights()
     elseif event == "UNIT_TARGET" then
         if type(arg1) == "string" and arg1:match("^party%d$") then
@@ -929,16 +859,11 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         end
     elseif event == "RAID_TARGET_UPDATE" then
         ns.UpdateTargetHighlights()
-        if ns.db and ns.db.markMode == "macro" then
-            ns.RefreshButtonMacros()
-        end
+        ns.RefreshButtonMacros()
     elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         if arg1 == addonName then
-            local fn = tostring(arg2)
-            ns.Debug(event .. ": " .. fn)
-            if fn:find("SetRaidTarget", 1, true) and ns.lastMarkContext then
-                HandleBlockedMarker(ns.lastMarkContext)
-            end
+            -- Immer melden, welche Funktion Blizzard gesperrt hat (hilft bei der Fehlersuche)
+            ns.Print(string.format(ns.L.MSG_ACTION_BLOCKED, tostring(arg2)))
         end
     end
 end)

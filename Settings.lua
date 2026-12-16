@@ -229,18 +229,6 @@ function ns.InitSettings()
         function(v) ns.db.skipTapped = v end
     )), 20, 28)
 
-    PlaceLeft(Track(CreateCheckbox(panelFrame, "OPT_AUTOMARK",
-        function() return ns.db.autoMarkOnTarget end,
-        function(v) ns.db.autoMarkOnTarget = v end
-    )), 20, 28)
-
-    PlaceLeft(Track(CreateCycleButton(panelFrame, "OPT_MARK_MODE",
-        { "direct", "macro" },
-        function(v) return ns.L["MARKMODE_" .. tostring(v)] end,
-        function() return ns.db.markMode end,
-        function(v) ns.db.markMode = v; ns.RequestBarUpdate() end
-    )), 20, 36)
-
     PlaceLeft(Track(CreateCycleButton(panelFrame, "OPT_LANGUAGE",
         { "AUTO", "deDE", "enUS" },
         function(v) return ns.L["LANG_" .. tostring(v)] end,
@@ -366,10 +354,6 @@ function ns.InitSettings()
             ns.DumpTooltip()
         elseif cmd == "forget" then
             ns.ForgetLearned()
-        elseif cmd == "mode" then
-            ns.db.markMode = (ns.db.markMode == "direct") and "macro" or "direct"
-            ns.RequestBarUpdate()
-            ns.Print(ns.L.OPT_MARK_MODE .. ": " .. ns.L["MARKMODE_" .. ns.db.markMode])
         elseif cmd == "reset" then
             ns.ResetPosition()
             ns.Print(ns.L.MSG_POS_RESET)

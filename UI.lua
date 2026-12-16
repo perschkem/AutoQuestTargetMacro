@@ -12,8 +12,9 @@ function ns.PingAvailable()
     return (C_Ping ~= nil) or (C_PingSecure ~= nil)
 end
 
--- Im Modus "direct" enthaelt das Makro nur Target (+ Ping). Der Marker wird danach per
--- SetRaidTarget gesetzt - und nur, wenn das Ziel noch keinen hat (kein /tm-Toggle).
+-- Der Marker wird per /tm im sicheren Makro gesetzt. SetRaidTarget aus Addon-Code ist in
+-- Forever gesperrt (Blizzard-Popup "action only available to the Blizzard UI").
+-- /tm nur, wenn der Mob noch keinen Marker hat (sonst wuerde /tm ihn wieder entfernen).
 local function BuildMacroText(entry)
     local safeName = (entry.name or ""):gsub("[\r\n;]", "")
     local lines = {
@@ -28,7 +29,7 @@ local function BuildMacroText(entry)
             table.insert(lines, "/ping [@target,exists,nodead,harm] " .. pingType)
         end
     end
-    if ns.db.raidMarkerEnabled and ns.db.markMode == "macro" and not ns.IsMobAlreadyMarked(entry.name) then
+    if ns.db.raidMarkerEnabled and not ns.IsMobAlreadyMarked(entry.name) then
         local marker = ns.GetNextRaidMarker()
         if marker then
             table.insert(lines, "/tm [@target,exists,nodead,harm] " .. marker)
@@ -148,17 +149,9 @@ local function CreateMobButton(index)
         end
         ns.Debug("PostClick: " .. tostring(self.mobName) .. " (" .. tostring(mouseButton) .. ")")
         if mouseButton == "LeftButton" then
-            if ns.db.raidMarkerEnabled and self.mobName then
-                if ns.db.markMode == "direct" then
-                    -- Ziel wurde durch das Makro gerade gesetzt; falls noch nicht sichtbar,
-                    -- erledigt PLAYER_TARGET_CHANGED den Marker.
-                    if not ns.TryMarkTarget(self.mobName, "click") then
-                        ns.pendingMark = { name = self.mobName, time = GetTime() }
-                    end
-                elseif ns.db.rotateMarkers then
-                    ns.AdvanceRaidMarkerRotation()
-                    ns.RefreshButtonMacros()
-                end
+            if ns.db.raidMarkerEnabled and ns.db.rotateMarkers and self.mobName then
+                ns.AdvanceRaidMarkerRotation()
+                ns.RefreshButtonMacros()
             end
         elseif mouseButton == "RightButton" then
             if self.mobName then
