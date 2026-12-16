@@ -4,13 +4,20 @@ ns.addonName = addonName
 ns.DEFAULTS = {
     enabled = true,
     locked = false,
-    language = "AUTO", -- "AUTO", "enUS", "deDE"
-    pingEnabled = true,
-    pingType = "auto", -- "auto", "attack", "warning", "assist", "onmyway"
-    raidMarkerEnabled = true,
-    raidMarker = 8, -- 8 = Skull / Totenkopf
+    language = "AUTO",        -- "AUTO", "enUS", "deDE"
+
+    pingEnabled = false,      -- nur wirksam, wenn der Client ein Ping-System hat
+    pingType = "auto",        -- "auto", "attack", "warning", "assist", "onmyway"
+
+    raidMarkerEnabled = true, -- Marker beim Klick auf einen Button setzen
+    autoMarkOnTarget = true,  -- Marker auch setzen, wenn ein Questmob auf anderem Weg ins Ziel genommen wird
+    markMode = "direct",      -- "direct" = SetRaidTarget nach dem Anvisieren, "macro" = /tm im Makro
+    raidMarker = 8,           -- 8 = Totenkopf
     rotateMarkers = false,
-    skipTapped = true,
+    skipTapped = true,        -- Mobs, die schon jemand anderem gehoeren, nicht markieren
+
+    autoEnablePlates = true,  -- feindliche Namensplaketten einschalten (noetig, um Mobs in der Naehe zu sehen)
+
     timeoutSeconds = 60,
     maxButtons = 8,
     buttonSize = 44,
@@ -25,7 +32,7 @@ ns.DEFAULTS = {
 }
 
 function ns.Print(msg)
-    DEFAULT_CHAT_FRAME:AddMessage("|cff33ccff[AutoQuestTargetMacro]|r " .. tostring(msg))
+    DEFAULT_CHAT_FRAME:AddMessage("|cff33ccff[AutoQuestTargetMark]|r " .. tostring(msg))
 end
 
 function ns.Debug(msg)
@@ -34,28 +41,115 @@ function ns.Debug(msg)
     end
 end
 
+---------------------------------------------------------------------------
+-- Secret-Value-sichere Helfer (WoW: Forever nutzt die Midnight-Regeln:
+-- Vergleiche/Arithmetik auf "secret" Werten werfen Fehler).
+---------------------------------------------------------------------------
+
 function ns.IsSecret(val)
-    return issecretvalue ~= nil and issecretvalue(val)
+    return type(issecretvalue) == "function" and issecretvalue(val) and true or false
 end
 
 function ns.SafeString(val)
     if val == nil or ns.IsSecret(val) then
         return nil
     end
-    if type(val) == "string" then
+    local t = type(val)
+    if t == "string" then
         return val
+    elseif t == "number" then
+        return tostring(val)
     end
-    return tostring(val)
+    return nil
+end
+
+-- Ruft fn geschuetzt auf. Rueckgabe: true/false, oder nil wenn unbekannt (Fehler/secret).
+function ns.SafeBool(fn, ...)
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, val = pcall(fn, ...)
+    if not ok or ns.IsSecret(val) then
+        return nil
+    end
+    return val and true or false
+end
+
+function ns.SafeUnitName(unit)
+    if not UnitName then
+        return nil
+    end
+    local ok, name = pcall(UnitName, unit)
+    if not ok then
+        return nil
+    end
+    return ns.SafeString(name)
+end
+
+-- Lebender, angreifbarer NPC? Unbekannt (secret) zaehlt als "nein".
+function ns.IsAttackableNPC(unit)
+    if not unit then
+        return false
+    end
+    if ns.SafeBool(UnitExists, unit) ~= true then
+        return false
+    end
+    if ns.SafeBool(UnitIsPlayer, unit) ~= false then
+        return false
+    end
+    if ns.SafeBool(UnitIsDeadOrGhost, unit) ~= false then
+        return false
+    end
+    if ns.SafeBool(UnitCanAttack, "player", unit) ~= true then
+        return false
+    end
+    return true
+end
+
+-- true = hat Marker, false = hat keinen, nil = unbekannt.
+-- Truthiness funktioniert auch bei secret Zahlen, Vergleiche nicht.
+function ns.UnitHasRaidMarker(unit)
+    if not GetRaidTargetIndex then
+        return nil
+    end
+    local ok, result = pcall(function()
+        if GetRaidTargetIndex(unit) then
+            return true
+        end
+        return false
+    end)
+    if not ok then
+        return nil
+    end
+    return result
+end
+
+-- Lesbarer Marker-Index (1-8) oder nil.
+function ns.ReadRaidMarker(unit)
+    if not GetRaidTargetIndex then
+        return nil
+    end
+    local ok, idx = pcall(GetRaidTargetIndex, unit)
+    if not ok or idx == nil or ns.IsSecret(idx) or type(idx) ~= "number" then
+        return nil
+    end
+    if idx >= 1 and idx <= 8 then
+        return idx
+    end
+    return nil
 end
 
 function ns.InitDB()
-    if type(AutoQuestTargetMacroDB) ~= "table" then
-        AutoQuestTargetMacroDB = {}
+    if type(AutoQuestTargetMarkDB) ~= "table" then
+        AutoQuestTargetMarkDB = {}
     end
     for k, v in pairs(ns.DEFAULTS) do
-        if AutoQuestTargetMacroDB[k] == nil then
-            AutoQuestTargetMacroDB[k] = v
+        if AutoQuestTargetMarkDB[k] == nil then
+            AutoQuestTargetMarkDB[k] = v
         end
     end
-    ns.db = AutoQuestTargetMacroDB
+    if type(AutoQuestTargetMarkDB.learned) ~= "table" then
+        AutoQuestTargetMarkDB.learned = {}
+    end
+    ns.db = AutoQuestTargetMarkDB
 end

@@ -10,9 +10,9 @@ local STRINGS = {
         OPT_ENABLED = "Enable Addon",
         OPT_LOCKED = "Lock Bar (not movable)",
         OPT_PING_ENABLED = "Send ping on click",
-        OPT_PING_HINT = "(Only works when pings are enabled in game settings)",
+        OPT_PING_HINT = "(Only if the client has a ping system)",
         OPT_PING_TYPE = "Ping Type",
-        OPT_MARKER_ENABLED = "Set raid marker on living target",
+        OPT_MARKER_ENABLED = "Set raid marker on click",
         OPT_MARKER = "Marker",
         OPT_ROTATE_MARKERS = "Cycle raid markers (1-8)",
         OPT_SKIP_TAPPED = "Do not mark already tapped mobs",
@@ -47,7 +47,7 @@ local STRINGS = {
 
         BTN_TEST = "Toggle Test Mobs",
         BTN_RESET = "Reset Position",
-        SLASH_HINT = "Commands: /aqtm, /aqtm test, /aqtm lock, /aqtm ping, /aqtm apicheck",
+        SLASH_HINT = "Commands: /aqtm, /aqtm test, /aqtm lock, /aqtm ping, /aqtm mode, /aqtm plates, /aqtm scan, /aqtm apicheck, /aqtm forget",
 
         TT_LEFT_TARGET = "Left-click: Target",
         TT_PLUS_PING = " + Ping",
@@ -67,6 +67,20 @@ local STRINGS = {
 
         TEST_QUEST_TITLE = "Test Quest",
         TEST_OBJECTIVE = "Test Target",
+
+        OPT_AUTOMARK = "Also mark when a quest mob is targeted otherwise",
+        OPT_MARK_MODE = "Marker method",
+        MARKMODE_direct = "Direct (no toggle)",
+        MARKMODE_macro = "Macro (/tm)",
+        MSG_MARK_MACRO_FALLBACK = "SetRaidTarget is blocked for addons - switched marker method to macro (/tm).",
+        MSG_AUTOMARK_BLOCKED = "Auto-marking on target change is blocked by the client - disabled. Clicking the bar still marks.",
+        MSG_PING_UNAVAILABLE = "Note: this client has no ping system, /ping is left out.",
+        MSG_NOT_IN_COMBAT = "Not possible in combat.",
+        MSG_SCAN_NO_UNIT = "No target or mouseover unit.",
+        MSG_FORGOT = "Learned mob assignments deleted.",
+        OPT_AUTO_PLATES = "Turn on enemy nameplates (needed for detection)",
+        MSG_PLATES_ENABLED = "Enemy nameplates turned on - without them only target/mouseover mobs are detected.",
+        MSG_PLATES_OFF = "Enemy nameplates are off: only your target/mouseover can be detected. Press V or use /aqtm plates.",
     },
 
     deDE = {
@@ -78,9 +92,9 @@ local STRINGS = {
         OPT_ENABLED = "Addon aktivieren",
         OPT_LOCKED = "Leiste sperren (nicht verschiebbar)",
         OPT_PING_ENABLED = "Ping beim Anklicken senden",
-        OPT_PING_HINT = "(Funktioniert nur, wenn Pings allgemein aktiv sind)",
+        OPT_PING_HINT = "(Nur wenn der Client ein Ping-System hat)",
         OPT_PING_TYPE = "Ping-Typ",
-        OPT_MARKER_ENABLED = "Raid-Marker auf lebendes Ziel setzen",
+        OPT_MARKER_ENABLED = "Raid-Marker beim Klick setzen",
         OPT_MARKER = "Marker",
         OPT_ROTATE_MARKERS = "Raid-Marker durchrotieren (1-8)",
         OPT_SKIP_TAPPED = "Bereits getaggte Mobs nicht markieren",
@@ -115,7 +129,7 @@ local STRINGS = {
 
         BTN_TEST = "Test-Mobs umschalten",
         BTN_RESET = "Position zuruecksetzen",
-        SLASH_HINT = "Befehle: /aqtm, /aqtm test, /aqtm lock, /aqtm ping, /aqtm apicheck",
+        SLASH_HINT = "Befehle: /aqtm, /aqtm test, /aqtm lock, /aqtm ping, /aqtm mode, /aqtm plates, /aqtm scan, /aqtm apicheck, /aqtm forget",
 
         TT_LEFT_TARGET = "Linksklick: Anvisieren",
         TT_PLUS_PING = " + Ping",
@@ -135,6 +149,20 @@ local STRINGS = {
 
         TEST_QUEST_TITLE = "Test-Quest",
         TEST_OBJECTIVE = "Test-Ziel",
+
+        OPT_AUTOMARK = "Auch markieren, wenn ein Questmob anders anvisiert wird",
+        OPT_MARK_MODE = "Marker-Methode",
+        MARKMODE_direct = "Direkt (ohne Toggle)",
+        MARKMODE_macro = "Makro (/tm)",
+        MSG_MARK_MACRO_FALLBACK = "SetRaidTarget ist fuer Addons gesperrt - Marker-Methode auf Makro (/tm) umgestellt.",
+        MSG_AUTOMARK_BLOCKED = "Auto-Markieren beim Zielwechsel wird vom Client blockiert - deaktiviert. Klick auf die Leiste markiert weiterhin.",
+        MSG_PING_UNAVAILABLE = "Hinweis: Dieser Client hat kein Ping-System, /ping wird weggelassen.",
+        MSG_NOT_IN_COMBAT = "Im Kampf nicht moeglich.",
+        MSG_SCAN_NO_UNIT = "Kein Ziel und keine Mouseover-Einheit.",
+        MSG_FORGOT = "Gelernte Mob-Zuordnungen geloescht.",
+        OPT_AUTO_PLATES = "Feindliche Namensplaketten einschalten (noetig zur Erkennung)",
+        MSG_PLATES_ENABLED = "Feindliche Namensplaketten eingeschaltet - ohne sie werden nur Ziel/Mouseover erkannt.",
+        MSG_PLATES_OFF = "Feindliche Namensplaketten sind aus: nur Ziel/Mouseover koennen erkannt werden. Taste V oder /aqtm plates.",
     },
 }
 

@@ -1,53 +1,46 @@
-# AutoQuestTargetMacro
+# AutoQuestTargetMark
 
-A lightweight **World of Warcraft: Forever** (`Interface: 16001`) addon that displays a dynamic action bar with 3D portraits of nearby quest mobs — inspired by RestedXP's targeting frame, without requiring a static quest database.
+Addon für **World of Warcraft: Forever** (`Interface: 16001`). Es zeigt eine Leiste mit Portraits der Questmobs in deiner Nähe. Ein Klick auf einen Button nimmt den Mob ins Ziel und setzt einen Raid-Marker. Ein Ping ist optional.
 
-> **Built with [Google Antigravity](https://antigravity.google) (Free Tier).**
+Weiterentwicklung von [AutoQuestTargetMacro](https://github.com/perschkem/AutoQuestTargetMacro), mit Korrekturen für die Forever-API (moderne Retail-API mit „Secret Values“ wie in Midnight).
 
----
+## Funktionen
 
-## Features
-
-- **Automatic Quest Mob Discovery:** Scans unit tooltips and compares against your active quest log whenever mobs appear on nameplates, mouseover, your target, or party targets.
-- **3D Portrait Action Bar:** Renders clickable `SecureActionButtonTemplate` buttons with live `PlayerModel` portraits and active target highlighting.
-- **One-Click Target, Ping & Raid Marker:**
-  - Left-clicking a button clears your current target and runs `/targetexact <MobName>`.
-  - Optionally sends a `/ping` on living hostile targets (when pings are enabled in-game).
-  - Optionally applies an unused raid target marker (`/tm`) on living hostile targets, skipping marks already used on nearby units and avoiding re-marking targets that already have a marker.
-  - Right-clicking a button manually dismisses that mob from the bar.
-- **Smart Auto-Cleanup:**
-  - Removes mobs automatically as soon as the associated quest or objective is completed.
-  - Hides mobs after a configurable timeout (default: `60s`) when no longer seen nearby, and re-adds them automatically if spotted again while still needed.
-- **Nearby-Mob Test Mode:** `/aqtm test` grabs up to 2 living nearby NPCs/mobs (or dummy placeholders if none are around) so you can position and test the bar anywhere.
-- **Bilingual Settings UI:** Supports **English** and **Deutsch** (auto-detected from client locale or switchable live in Options → AddOns → `AutoQuestTargetMacro`).
-
----
+- **Questmobs erkennen:** Das Addon liest den Unit-Tooltip (`C_TooltipInfo.GetUnit`, Zeilentyp 17 = Questtitel mit Quest-ID, 8 = Questziel) und gleicht ihn mit dem Questlog ab. Mobs werden über Namensplaketten, Mouseover, dein Ziel, Fokus und die Ziele deiner Gruppe gefunden.
+- **Lernt mit:** Jede erkannte Zuordnung „Questziel → Mobname“ wird gespeichert. Im Kampf ist der Tooltip oft „secret“, dann erkennt das Addon die Mobs trotzdem über diese gespeicherte Zuordnung.
+- **Ein Klick:** `/cleartarget` und `/targetexact <Name>`, optional `/ping`. Danach setzt das Addon einen Marker, **aber nur, wenn das Ziel noch keinen hat** (sonst würde `/tm` ihn wieder entfernen).
+- **Auto-Markieren:** Nimmst du einen bekannten Questmob auf anderem Weg ins Ziel (Tab, Klick), wird er ebenfalls markiert. Die Option lässt sich abschalten.
+- **Getappte Mobs** (die schon jemand anderem gehören) bekommen keinen Marker. Die Option lässt sich abschalten.
+- **Aufräumen:** Ist das Questziel erledigt, verschwindet der Mob. Hast du ihn eine Weile (Timeout) nicht gesehen, ebenfalls. Rechtsklick entfernt ihn sofort.
 
 ## Installation
 
-1. Copy the `AutoQuestTargetMacro` folder into your *WoW: Forever* AddOns directory:
-   ```text
-   World of Warcraft\_forever_\Interface\AddOns\AutoQuestTargetMacro
-   ```
-2. Make sure enemy **Nameplates** are enabled in-game so nearby quest mobs are detected automatically.
+Kopiere den Ordner `AutoQuestTargetMark` nach:
 
----
+```text
+World of Warcraft\_forever_\Interface\AddOns\AutoQuestTargetMark
+```
 
-## Slash Commands
+Wenn das alte **AutoQuestTargetMacro** noch installiert ist, deaktiviere es, denn beide nutzen `/aqtm`. Ohne feindliche Namensplaketten sieht das Addon nur dein Ziel, den Mouseover und den Fokus. Deshalb schaltet es sie standardmäßig ein (abschaltbar in den Einstellungen).
 
-| Command | Action |
+## Befehle
+
+| Befehl | Wirkung |
 |---|---|
-| `/aqtm` | Open the Settings panel |
-| `/aqtm test` | Toggle Test Mode (adds up to 2 nearby mobs) |
-| `/aqtm lock` / `/aqtm unlock` | Lock or unlock bar dragging |
-| `/aqtm ping` | Toggle ping-on-click on or off |
-| `/aqtm reset` | Reset bar position to default |
-| `/aqtm debug` | Toggle debug chat output |
-| `/aqtm apicheck` | Print client API availability check |
+| `/aqtm` | Einstellungen öffnen |
+| `/aqtm test` | Testmodus (bis zu 2 Mobs aus der Nähe) |
+| `/aqtm lock` / `unlock` | Leiste sperren/entsperren |
+| `/aqtm ping` | Ping an/aus |
+| `/aqtm plates` | Automatisches Einschalten der feindlichen Namensplaketten an/aus |
+| `/aqtm mode` | Marker-Methode wechseln: direkt ↔ Makro (`/tm`) |
+| `/aqtm scan` | Tooltip-Zeilen von Ziel/Mouseover im Chat ausgeben (Fehlersuche) |
+| `/aqtm apicheck` | Prüfen, welche APIs der Client hat |
+| `/aqtm forget` | Gelernte Zuordnungen löschen |
+| `/aqtm debug` | Debug-Ausgaben an/aus |
+| `/aqtm reset` | Position zurücksetzen |
 
----
+## Grenzen
 
-## Notes & Limitations
-
-- Due to Blizzard's combat lockdown (`InCombatLockdown()`), adding/removing buttons or updating secure macro attributes happens out of combat (updates triggered during combat are queued and applied as soon as combat ends).
-- Pings only work when the Ping System is enabled in WoW's game options.
+- Im Kampf kann die Leiste keine Buttons hinzufügen oder entfernen (Blizzard-Combat-Lockdown). Vorhandene Buttons bleiben klickbar, Änderungen erscheinen nach dem Kampf.
+- Sollte der Client `SetRaidTarget` für Addons sperren, stellt das Addon selbst auf den Makro-Modus (`/tm`) um und meldet das im Chat.
+- `/ping` wird nur eingefügt, wenn der Client ein Ping-System hat (`C_Ping`).

@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: AutoQuestTargetMark
+## Notes: Bar with portraits of nearby quest mobs: one click targets, marks (raid marker) and optionally pings.
+## Notes-deDE: Leiste mit Portraits von Questmobs in der Naehe: ein Klick zielt an, markiert (Raid-Marker) und pingt optional.
+## Author: Max
+## Version: 1.0.0
+## SavedVariables: AutoQuestTargetMarkDB
+
+Config.lua
+Localization.lua
+Core.lua
+UI.lua
+Settings.lua

@@ -1,33 +1,44 @@
 local addonName, ns = ...
 
 ns.trackedMobs = {}
-ns.questState = {
-    byTitle = {},
-    byID = {},
-}
+ns.quests = {}          -- [questID] = { questID, title, isComplete, objectives = { [key] = { finished, type } } }
+ns.questIDByTitle = {}
 ns.testMode = false
 
-local playerName = UnitName("player")
-local scanTooltip
+local playerName, playerSurname
+local negativeCache = {} -- [mobName] = GetTime() des letzten Scans ohne offenes Ziel
+local dismissedUntil = {} -- [mobName] = GetTime(), bis zu der ein per Rechtsklick entfernter Mob ignoriert wird
+local NEGATIVE_TTL = 3
 local nextMarkerIndex = 8
+local MARK_GUARD_SECONDS = 1.0
 
-local function GetScanTooltip()
-    if not scanTooltip then
-        scanTooltip = CreateFrame("GameTooltip", "AutoQuestTargetMacroScanTooltip", nil, "GameTooltipTemplate")
-        scanTooltip:SetOwner(WorldFrame, "ANCHOR_NONE")
+local function LineType(name, fallback)
+    if Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType[name] then
+        return Enum.TooltipDataLineType[name]
     end
-    return scanTooltip
+    return fallback
 end
+-- 17/8/18 sind im Forever-Client 1.60.1 bestaetigt.
+local LINE_QUEST_OBJECTIVE = LineType("QuestObjective", 8)
+local LINE_QUEST_TITLE = LineType("QuestTitle", 17)
+local LINE_QUEST_PLAYER = LineType("QuestPlayer", 18)
 
-local function NormalizeObjectiveText(text)
-    if not text then
+---------------------------------------------------------------------------
+-- Hilfsfunktionen
+---------------------------------------------------------------------------
+
+-- "5/8 Gestohlenes Buch", " - Kobold getoetet: 3/10", "Ziel (45%)" -> stabiler Schluessel ohne Zaehler
+function ns.ObjectiveKey(text)
+    if type(text) ~= "string" then
         return nil
     end
     local s = text
+    s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     s = s:gsub("^%s*[-*]%s*", "")
     s = s:gsub("%d+%s*/%s*%d+", "")
+    s = s:gsub("%(?%d+%%%)?", "")
     s = s:gsub("[:%s]+$", "")
-    s = s:gsub("^%s+", "")
+    s = s:gsub("^[:%s]+", "")
     s = s:gsub("%s+", " ")
     s = s:lower()
     if s == "" then
@@ -36,341 +47,471 @@ local function NormalizeObjectiveText(text)
     return s
 end
 
-local function ExtractCreatureID(guid)
-    local safeGuid = ns.SafeString(guid)
-    if not safeGuid then
+local function CleanObjectiveText(text)
+    if type(text) ~= "string" then
         return nil
     end
-    local unitType, _, _, _, _, npcID = strsplit("-", safeGuid)
+    return (text:gsub("^%s*[-*]%s*", ""))
+end
+
+local function ExtractCreatureID(unit)
+    if not UnitGUID then
+        return nil
+    end
+    local ok, guid = pcall(UnitGUID, unit)
+    if not ok then
+        return nil
+    end
+    guid = ns.SafeString(guid)
+    if not guid then
+        return nil
+    end
+    local unitType, _, _, _, _, npcID = strsplit("-", guid)
     if unitType == "Creature" or unitType == "Vehicle" then
         return tonumber(npcID)
     end
     return nil
 end
 
-local function ParseProgress(text)
-    if not text then
-        return nil, nil
+local function UpdatePlayerName()
+    local ok, name, surname = pcall(UnitName, "player")
+    if ok then
+        playerName = ns.SafeString(name)
+        playerSurname = ns.SafeString(surname)
     end
-    local cur, req = text:match("(%d+)%s*/%s*(%d+)")
-    if cur and req then
-        return tonumber(cur), tonumber(req)
+end
+
+-- Forever: UnitName("player") liefert Vorname + Nachname getrennt; die QuestPlayer-Zeile
+-- im Tooltip kann "Vorname", "Vorname Nachname" oder "Vorname-Nachname" enthalten.
+function ns.IsOwnName(text)
+    if not playerName or not text then
+        return true -- im Zweifel als eigene Zeile werten
     end
-    return nil, nil
+    if text == playerName then
+        return true
+    end
+    if text:sub(1, #playerName) == playerName then
+        local nextChar = text:sub(#playerName + 1, #playerName + 1)
+        if nextChar == " " or nextChar == "-" then
+            return true
+        end
+    end
+    if playerSurname and playerSurname ~= "" then
+        if text == playerName .. " " .. playerSurname or text == playerName .. "-" .. playerSurname then
+            return true
+        end
+    end
+    return false
+end
+
+---------------------------------------------------------------------------
+-- Questlog (nur moderne API: GetQuestLogTitle/GetNumQuestLogEntries gibt es in Forever nicht mehr)
+---------------------------------------------------------------------------
+
+local function QuestInLog(questID)
+    if not questID then
+        return false
+    end
+    if ns.quests[questID] then
+        return true
+    end
+    -- Quests unter eingeklappten/versteckten Ueberschriften
+    if C_QuestLog and C_QuestLog.GetLogIndexForQuestID then
+        local ok, idx = pcall(C_QuestLog.GetLogIndexForQuestID, questID)
+        if ok and idx ~= nil and not ns.IsSecret(idx) then
+            return true
+        end
+    end
+    return false
+end
+
+local function ReadQuest(info)
+    local qid = info.questID
+    if ns.IsSecret(qid) or type(qid) ~= "number" or qid <= 0 then
+        return nil
+    end
+    local isComplete = false
+    if C_QuestLog.IsComplete then
+        isComplete = ns.SafeBool(C_QuestLog.IsComplete, qid) == true
+    end
+    local q = {
+        questID = qid,
+        title = ns.SafeString(info.title),
+        isComplete = isComplete,
+        objectives = {},
+    }
+    if C_QuestLog.GetQuestObjectives then
+        local ok, objs = pcall(C_QuestLog.GetQuestObjectives, qid)
+        if ok and type(objs) == "table" then
+            for _, obj in ipairs(objs) do
+                local key = ns.ObjectiveKey(ns.SafeString(obj.text))
+                if key then
+                    local finished = false
+                    if not ns.IsSecret(obj.finished) then
+                        finished = obj.finished and true or false
+                    end
+                    q.objectives[key] = { finished = finished, type = ns.SafeString(obj.type) }
+                end
+            end
+        end
+    end
+    return q
 end
 
 function ns.RefreshQuestLog()
-    local byTitle = {}
-    local byID = {}
-
-    if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
-        local numEntries = C_QuestLog.GetNumQuestLogEntries()
-        for i = 1, numEntries do
-            local info = C_QuestLog.GetInfo(i)
-            if info and not info.isHeader and info.questID and info.questID > 0 then
-                local title = ns.SafeString(info.title)
-                local isComplete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(info.questID) or false
-                local objectives = {}
-
-                if C_QuestLog.GetQuestObjectives then
-                    local objs = C_QuestLog.GetQuestObjectives(info.questID)
-                    if objs then
-                        for _, obj in ipairs(objs) do
-                            local norm = NormalizeObjectiveText(ns.SafeString(obj.text))
-                            if norm then
-                                objectives[norm] = obj.finished and true or false
-                            end
-                        end
-                    end
-                end
-
-                local entry = {
-                    questID = info.questID,
-                    title = title,
-                    isComplete = isComplete,
-                    objectives = objectives,
-                }
-                byID[info.questID] = entry
-                if title then
-                    byTitle[title] = entry
-                end
-            end
-        end
-    elseif GetNumQuestLogEntries and GetQuestLogTitle then
-        local numEntries = GetNumQuestLogEntries()
-        for i = 1, numEntries do
-            local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
-            if title and not isHeader then
-                local safeTitle = ns.SafeString(title)
-                local objectives = {}
-                if GetNumQuestLeaderBoards and GetQuestLogLeaderBoard then
-                    local numObj = GetNumQuestLeaderBoards(i) or 0
-                    for j = 1, numObj do
-                        local desc, _, finished = GetQuestLogLeaderBoard(j, i)
-                        local norm = NormalizeObjectiveText(ns.SafeString(desc))
-                        if norm then
-                            objectives[norm] = finished and true or false
-                        end
-                    end
-                end
-                local entry = {
-                    questID = questID,
-                    title = safeTitle,
-                    isComplete = isComplete == 1 or isComplete == true,
-                    objectives = objectives,
-                }
-                if questID and questID > 0 then
-                    byID[questID] = entry
-                end
-                if safeTitle then
-                    byTitle[safeTitle] = entry
+    if not (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo) then
+        return
+    end
+    local quests, byTitle = {}, {}
+    local okNum, numEntries = pcall(C_QuestLog.GetNumQuestLogEntries)
+    if not okNum or ns.IsSecret(numEntries) or type(numEntries) ~= "number" then
+        return
+    end
+    for i = 1, numEntries do
+        local ok, info = pcall(C_QuestLog.GetInfo, i)
+        if ok and type(info) == "table" and not info.isHeader and not info.isHidden then
+            local okQ, q = pcall(ReadQuest, info)
+            if okQ and q then
+                quests[q.questID] = q
+                if q.title then
+                    byTitle[q.title] = q.questID
                 end
             end
         end
     end
-
-    ns.questState.byTitle = byTitle
-    ns.questState.byID = byID
+    ns.quests = quests
+    ns.questIDByTitle = byTitle
 end
 
-local function IsTrackedEntryStillNeeded(entry)
+-- questID == false: Quest-Titel gesehen, aber nicht unsere Quest.
+local function IsEntryNeeded(entry)
     if entry.isTest then
         return true
     end
-
-    local qEntry
-    if entry.questID and ns.questState.byID[entry.questID] then
-        qEntry = ns.questState.byID[entry.questID]
-    elseif entry.questTitle and ns.questState.byTitle[entry.questTitle] then
-        qEntry = ns.questState.byTitle[entry.questTitle]
-    end
-
-    if (entry.questID or entry.questTitle) and not qEntry then
+    if entry.questID == false then
         return false
     end
-    if qEntry then
-        if qEntry.isComplete then
+    if not entry.questID then
+        return true
+    end
+    local q = ns.quests[entry.questID]
+    if not q then
+        return QuestInLog(entry.questID)
+    end
+    if q.isComplete then
+        return false
+    end
+    if entry.objectiveKey then
+        local obj = q.objectives[entry.objectiveKey]
+        if obj and obj.finished then
             return false
         end
-        if entry.objectiveKey and qEntry.objectives[entry.objectiveKey] ~= nil then
-            if qEntry.objectives[entry.objectiveKey] == true then
-                return false
-            end
-        end
     end
-
     return true
 end
+ns.IsEntryNeeded = IsEntryNeeded
 
 function ns.PruneCompletedQuests()
     local changed = false
     for name, entry in pairs(ns.trackedMobs) do
-        if not IsTrackedEntryStillNeeded(entry) then
-            ns.Debug("Quest/Objective completed, removing: " .. name)
+        if not IsEntryNeeded(entry) then
+            ns.Debug("Quest/Ziel erledigt, entferne: " .. name)
             ns.trackedMobs[name] = nil
             changed = true
         end
     end
-    if changed and ns.RequestBarUpdate then
+    if changed then
         ns.RequestBarUpdate()
     end
 end
 
-local function ScanUnitTooltipForQuest(unit)
-    local linesData = {}
+---------------------------------------------------------------------------
+-- Gelernte Zuordnung Questziel -> Mobname (funktioniert auch im Kampf,
+-- wenn der Tooltip "secret" ist)
+---------------------------------------------------------------------------
 
-    if C_TooltipInfo and C_TooltipInfo.GetUnit then
-        local data = C_TooltipInfo.GetUnit(unit)
-        if data and data.lines then
-            if TooltipUtil and TooltipUtil.SurfaceArgs then
-                TooltipUtil.SurfaceArgs(data)
-            end
-            for _, line in ipairs(data.lines) do
-                if TooltipUtil and TooltipUtil.SurfaceArgs then
-                    TooltipUtil.SurfaceArgs(line)
-                end
-                local text = ns.SafeString(line.leftText)
-                if text then
-                    table.insert(linesData, {
-                        type = line.type,
-                        text = text,
-                        completed = line.completed,
-                    })
-                end
-            end
-        end
-    else
-        local tt = GetScanTooltip()
-        tt:ClearLines()
-        tt:SetUnit(unit)
-        local numLines = tt:NumLines() or 0
-        for i = 1, numLines do
-            local fs = _G["AutoQuestTargetMacroScanTooltipTextLeft" .. i]
-            local text = fs and ns.SafeString(fs:GetText())
-            if text then
-                table.insert(linesData, {
-                    type = nil,
-                    text = text,
-                    completed = nil,
-                })
-            end
-        end
+local function Learn(match, name)
+    if not ns.db or not match.questID or not match.objectiveKey then
+        return
     end
+    local learned = ns.db.learned
+    local byQuest = learned[match.questID]
+    if type(byQuest) ~= "table" then
+        byQuest = {}
+        learned[match.questID] = byQuest
+    end
+    local names = byQuest[match.objectiveKey]
+    if type(names) ~= "table" then
+        names = {}
+        byQuest[match.objectiveKey] = names
+    end
+    if not names[name] then
+        names[name] = match.objectiveText or true
+        ns.Debug("Gelernt: " .. name .. " -> " .. tostring(match.objectiveText))
+    end
+end
 
-    local qtType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.QuestTitle
-    local qoType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.QuestObjective
-    local qpType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.QuestPlayer
-
-    local currentQuestTitle = nil
-    local currentQuestID = nil
-    local belongsToOtherPlayer = false
-
-    for _, line in ipairs(linesData) do
-        local text = line.text
-
-        if qpType and line.type == qpType then
-            if playerName and text ~= playerName then
-                belongsToOtherPlayer = true
-            else
-                belongsToOtherPlayer = false
-            end
-        elseif qtType and line.type == qtType then
-            currentQuestTitle = text
-            local qEntry = ns.questState.byTitle[text]
-            currentQuestID = qEntry and qEntry.questID or nil
-            belongsToOtherPlayer = false
-        elseif ns.questState.byTitle[text] then
-            currentQuestTitle = text
-            currentQuestID = ns.questState.byTitle[text].questID
-            belongsToOtherPlayer = false
-        elseif not belongsToOtherPlayer then
-            local cur, req = ParseProgress(text)
-            local isQuestObjectiveLine = (qoType and line.type == qoType) or (cur ~= nil and req ~= nil)
-
-            if isQuestObjectiveLine then
-                local incomplete = false
-                if cur and req then
-                    incomplete = cur < req
-                elseif line.completed ~= nil then
-                    incomplete = not line.completed
-                end
-
-                if incomplete then
-                    local objKey = NormalizeObjectiveText(text)
+local function LearnedMatch(name)
+    if not ns.db then
+        return nil
+    end
+    for questID, byQuest in pairs(ns.db.learned) do
+        if type(byQuest) == "table" then
+            for key, names in pairs(byQuest) do
+                if type(names) == "table" and names[name] then
+                    local text = type(names[name]) == "string" and names[name] or nil
                     local candidate = {
-                        questTitle = currentQuestTitle,
-                        questID = currentQuestID,
-                        objectiveKey = objKey,
+                        questID = questID,
+                        objectiveKey = key,
                         objectiveText = text,
+                        title = ns.quests[questID] and ns.quests[questID].title or nil,
                     }
-                    if IsTrackedEntryStillNeeded(candidate) then
+                    if IsEntryNeeded(candidate) then
                         return candidate
                     end
                 end
             end
         end
     end
-
     return nil
 end
 
-function ns.InspectUnit(unit)
-    if not ns.db or not ns.db.enabled then
-        return
-    end
-    if not unit or not UnitExists(unit) then
-        return
-    end
-    if UnitIsPlayer(unit) then
-        return
-    end
-    if UnitIsDeadOrGhost(unit) then
-        return
-    end
-    if not UnitCanAttack("player", unit) then
-        return
-    end
-
-    local name = ns.SafeString(UnitName(unit))
-    if not name or name == "" then
-        return
-    end
-
-    local now = GetTime()
-    local existing = ns.trackedMobs[name]
-    local questMatch = ScanUnitTooltipForQuest(unit)
-
-    if questMatch then
-        local creatureID = ExtractCreatureID(UnitGUID(unit))
-        if not existing then
-            ns.trackedMobs[name] = {
-                name = name,
-                creatureID = creatureID,
-                questTitle = questMatch.questTitle,
-                questID = questMatch.questID,
-                objectiveKey = questMatch.objectiveKey,
-                objectiveText = questMatch.objectiveText,
-                firstSeen = now,
-                lastSeen = now,
-            }
-            ns.Debug("Questmob added: " .. name .. " (" .. (questMatch.objectiveText or "?") .. ")")
-            if ns.RequestBarUpdate then
-                ns.RequestBarUpdate()
+function ns.CountLearned()
+    local count = 0
+    for _, byQuest in pairs(ns.db.learned) do
+        if type(byQuest) == "table" then
+            for _, names in pairs(byQuest) do
+                if type(names) == "table" then
+                    for _ in pairs(names) do
+                        count = count + 1
+                    end
+                end
             end
-        else
-            existing.lastSeen = now
-            if creatureID and not existing.creatureID then
-                existing.creatureID = creatureID
-            end
-            existing.questTitle = questMatch.questTitle or existing.questTitle
-            existing.questID = questMatch.questID or existing.questID
-            existing.objectiveKey = questMatch.objectiveKey or existing.objectiveKey
-            existing.objectiveText = questMatch.objectiveText or existing.objectiveText
-        end
-    elseif existing and not existing.isTest then
-        ns.Debug("Tooltip no longer shows open objective, removing: " .. name)
-        ns.trackedMobs[name] = nil
-        if ns.RequestBarUpdate then
-            ns.RequestBarUpdate()
         end
     end
+    return count
 end
 
-function ns.RefreshVisibleUnits()
-    if not ns.db or not ns.db.enabled then
-        return
+---------------------------------------------------------------------------
+-- Tooltip-Scan
+-- Rueckgabe: "unavailable" (keine/secret Daten), "noquest" (keine Questzeilen),
+--            "done" (Questzeilen, aber nichts Offenes fuer uns), "open", match
+---------------------------------------------------------------------------
+
+local function IsLineOpen(line, text)
+    local completed = line.completed
+    if completed ~= nil then
+        return not completed
+    end
+    local cur, req = line.numFulfilled, line.numRequired
+    if type(cur) == "number" and type(req) == "number" and req > 0 then
+        return cur < req
+    end
+    if text then
+        local c, r = text:match("(%d+)%s*/%s*(%d+)")
+        if c and r then
+            return tonumber(c) < tonumber(r)
+        end
+    end
+    return true
+end
+
+local function ScanTooltip(unit)
+    if not (C_TooltipInfo and C_TooltipInfo.GetUnit) then
+        return "unavailable"
+    end
+    local ok, data = pcall(C_TooltipInfo.GetUnit, unit)
+    if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then
+        return "unavailable"
     end
 
-    local now = GetTime()
+    local sawQuest = false
+    local currentQuestID = nil   -- nil = keine Ueberschrift, false = fremde Quest
+    local currentTitle = nil
+    local otherPlayer = false
 
-    if C_NamePlate and C_NamePlate.GetNamePlates then
-        local plates = C_NamePlate.GetNamePlates()
-        if plates then
-            for _, plate in ipairs(plates) do
-                local unit = plate.namePlateUnitToken
-                if unit and UnitExists(unit) and not UnitIsDeadOrGhost(unit) then
-                    local name = ns.SafeString(UnitName(unit))
-                    if name and ns.trackedMobs[name] then
-                        ns.trackedMobs[name].lastSeen = now
-                        if not ns.trackedMobs[name].creatureID then
-                            ns.trackedMobs[name].creatureID = ExtractCreatureID(UnitGUID(unit))
-                        end
-                    else
-                        ns.InspectUnit(unit)
+    for _, line in ipairs(data.lines) do
+        local lt = line.type
+        if ns.IsSecret(lt) then
+            return "unavailable"
+        end
+        if lt == LINE_QUEST_PLAYER then
+            if ns.IsSecret(line.leftText) then
+                return "unavailable"
+            end
+            otherPlayer = not ns.IsOwnName(ns.SafeString(line.leftText))
+        elseif lt == LINE_QUEST_TITLE then
+            sawQuest = true
+            otherPlayer = false
+            if ns.IsSecret(line.id) or ns.IsSecret(line.leftText) then
+                return "unavailable"
+            end
+            currentTitle = ns.SafeString(line.leftText)
+            local id = line.id
+            if type(id) == "number" and id > 0 then
+                currentQuestID = id
+            elseif currentTitle and ns.questIDByTitle[currentTitle] then
+                currentQuestID = ns.questIDByTitle[currentTitle]
+            else
+                currentQuestID = false
+            end
+            if currentQuestID and not QuestInLog(currentQuestID) then
+                currentQuestID = false
+            end
+        elseif lt == LINE_QUEST_OBJECTIVE then
+            sawQuest = true
+            if ns.IsSecret(line.leftText) or ns.IsSecret(line.completed)
+                or ns.IsSecret(line.numFulfilled) or ns.IsSecret(line.numRequired) then
+                return "unavailable"
+            end
+            if not otherPlayer and currentQuestID ~= false then
+                local text = ns.SafeString(line.leftText)
+                if text and IsLineOpen(line, text) then
+                    local candidate = {
+                        questID = currentQuestID,
+                        title = currentTitle,
+                        objectiveKey = ns.ObjectiveKey(text),
+                        objectiveText = CleanObjectiveText(text),
+                    }
+                    if IsEntryNeeded(candidate) then
+                        return "open", candidate
                     end
                 end
             end
         end
     end
 
-    for _, unit in ipairs({ "target", "mouseover" }) do
-        if UnitExists(unit) and not UnitIsDeadOrGhost(unit) then
-            local name = ns.SafeString(UnitName(unit))
-            if name and ns.trackedMobs[name] then
-                ns.trackedMobs[name].lastSeen = now
-            end
+    return sawQuest and "done" or "noquest"
+end
+
+---------------------------------------------------------------------------
+-- Einheiten pruefen
+---------------------------------------------------------------------------
+
+local function AddOrUpdate(name, unit, match, now)
+    local existing = ns.trackedMobs[name]
+    local creatureID = ExtractCreatureID(unit)
+    if not existing then
+        ns.trackedMobs[name] = {
+            name = name,
+            creatureID = creatureID,
+            questTitle = match.title,
+            questID = match.questID,
+            objectiveKey = match.objectiveKey,
+            objectiveText = match.objectiveText,
+            firstSeen = now,
+            lastSeen = now,
+        }
+        ns.Debug("Questmob hinzugefuegt: " .. name .. " (" .. tostring(match.objectiveText) .. ")")
+        ns.RequestBarUpdate()
+    else
+        existing.lastSeen = now
+        existing.creatureID = existing.creatureID or creatureID
+        existing.questTitle = match.title or existing.questTitle
+        existing.questID = match.questID or existing.questID
+        existing.objectiveKey = match.objectiveKey or existing.objectiveKey
+        existing.objectiveText = match.objectiveText or existing.objectiveText
+    end
+end
+
+function ns.InspectUnit(unit, force)
+    if not ns.db or not ns.db.enabled then
+        return
+    end
+    if not ns.IsAttackableNPC(unit) then
+        return
+    end
+    local name = ns.SafeUnitName(unit)
+    if not name or name == "" then
+        return
+    end
+
+    local now = GetTime()
+    local existing = ns.trackedMobs[name]
+    if existing then
+        existing.lastSeen = now
+        if not existing.creatureID then
+            existing.creatureID = ExtractCreatureID(unit)
+        end
+        if existing.isTest then
+            return
         end
     end
+    if not existing and dismissedUntil[name] and now < dismissedUntil[name] then
+        return
+    end
+    if not force and not existing and negativeCache[name] and (now - negativeCache[name]) < NEGATIVE_TTL then
+        return
+    end
+
+    local status, match = ScanTooltip(unit)
+    if status == "open" then
+        Learn(match, name)
+    elseif status == "unavailable" or status == "noquest" then
+        -- Tooltip im Kampf "secret" oder Questdaten noch nicht geladen: gelernte Zuordnung nutzen
+        match = LearnedMatch(name)
+        if match then
+            status = "open"
+        end
+    end
+
+    if status == "open" then
+        negativeCache[name] = nil
+        AddOrUpdate(name, unit, match, now)
+    elseif status == "done" then
+        negativeCache[name] = now
+        if existing then
+            ns.Debug("Tooltip zeigt kein offenes Ziel mehr, entferne: " .. name)
+            ns.trackedMobs[name] = nil
+            ns.RequestBarUpdate()
+        end
+    elseif status == "noquest" then
+        -- NICHT entfernen: Questzeilen laden manchmal verzoegert. Entfernen uebernehmen Questlog + Timeout.
+        negativeCache[name] = now
+    end
+end
+
+local function ForEachNameplateUnit(fn)
+    if not (C_NamePlate and C_NamePlate.GetNamePlates) then
+        return
+    end
+    local ok, plates = pcall(C_NamePlate.GetNamePlates)
+    if not ok or type(plates) ~= "table" then
+        return
+    end
+    for _, plate in ipairs(plates) do
+        local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+        if unit then
+            fn(unit)
+        end
+    end
+end
+ns.ForEachNameplateUnit = ForEachNameplateUnit
+
+function ns.RefreshVisibleUnits()
+    if not ns.db or not ns.db.enabled then
+        return
+    end
+    ForEachNameplateUnit(function(unit)
+        ns.InspectUnit(unit)
+    end)
+    ns.InspectUnit("target")
+    ns.InspectUnit("mouseover")
+    ns.InspectUnit("focus")
+end
+
+-- Sucht eine sichtbare Einheit mit diesem Namen (fuer 3D-Portraits ohne lesbare GUID)
+function ns.FindVisibleUnitByName(name)
+    local found
+    local function Check(unit)
+        if not found and ns.SafeBool(UnitExists, unit) == true and ns.SafeUnitName(unit) == name then
+            found = unit
+        end
+    end
+    Check("target")
+    Check("mouseover")
+    ForEachNameplateUnit(Check)
+    return found
 end
 
 function ns.PruneTimedOutMobs()
@@ -380,71 +521,42 @@ function ns.PruneTimedOutMobs()
     local timeout = ns.db.timeoutSeconds or 60
     local now = GetTime()
     local changed = false
-
     for name, entry in pairs(ns.trackedMobs) do
         if not entry.isTest and (now - (entry.lastSeen or 0)) > timeout then
-            ns.Debug("Timeout (" .. timeout .. "s), removing: " .. name)
+            ns.Debug("Timeout (" .. timeout .. "s), entferne: " .. name)
             ns.trackedMobs[name] = nil
             changed = true
         end
     end
-
-    if changed and ns.RequestBarUpdate then
+    if changed then
         ns.RequestBarUpdate()
     end
 end
 
 function ns.DismissMob(mobName)
-    if not mobName then
-        return
-    end
-    if ns.trackedMobs[mobName] then
+    if mobName and ns.trackedMobs[mobName] then
         ns.trackedMobs[mobName] = nil
-        if ns.RequestBarUpdate then
-            ns.RequestBarUpdate()
-        end
+        dismissedUntil[mobName] = GetTime() + 120 -- nicht sofort wieder einsammeln
+        ns.RequestBarUpdate()
     end
 end
 
-local function SafeGetRaidTargetIndex(unit)
-    if not GetRaidTargetIndex or not unit or not UnitExists(unit) then
-        return nil
-    end
-    local ok, idx = pcall(GetRaidTargetIndex, unit)
-    if not ok or ns.IsSecret(idx) then
-        return nil
-    end
-    if type(idx) == "number" and idx >= 1 and idx <= 8 then
-        return idx
-    end
-    return nil
-end
+---------------------------------------------------------------------------
+-- Raid-Marker
+---------------------------------------------------------------------------
 
 function ns.GetUsedRaidMarkers()
     local used = {}
-
     local function Record(unit)
-        local idx = SafeGetRaidTargetIndex(unit)
+        local idx = ns.ReadRaidMarker(unit)
         if idx then
             used[idx] = true
         end
     end
-
     Record("target")
     Record("focus")
     Record("mouseover")
-
-    if C_NamePlate and C_NamePlate.GetNamePlates then
-        local plates = C_NamePlate.GetNamePlates()
-        if plates then
-            for _, plate in ipairs(plates) do
-                if plate.namePlateUnitToken then
-                    Record(plate.namePlateUnitToken)
-                end
-            end
-        end
-    end
-
+    ForEachNameplateUnit(Record)
     if IsInRaid and IsInRaid() then
         for i = 1, 40 do
             Record("raid" .. i .. "target")
@@ -454,55 +566,7 @@ function ns.GetUsedRaidMarkers()
             Record("party" .. i .. "target")
         end
     end
-
     return used
-end
-
-function ns.IsMobAlreadyMarked(mobName)
-    if not mobName then
-        return false
-    end
-
-    if UnitExists("target") and not UnitIsDeadOrGhost("target") then
-        local tName = ns.SafeString(UnitName("target"))
-        if tName and tName == mobName and SafeGetRaidTargetIndex("target") then
-            return true
-        end
-    end
-
-    local totalMatching = 0
-    local markedMatching = 0
-
-    local function CheckUnit(unit)
-        if unit and UnitExists(unit) and not UnitIsDeadOrGhost(unit) then
-            local uName = ns.SafeString(UnitName(unit))
-            if uName and uName == mobName then
-                totalMatching = totalMatching + 1
-                if SafeGetRaidTargetIndex(unit) then
-                    markedMatching = markedMatching + 1
-                end
-            end
-        end
-    end
-
-    if C_NamePlate and C_NamePlate.GetNamePlates then
-        local plates = C_NamePlate.GetNamePlates()
-        if plates then
-            for _, plate in ipairs(plates) do
-                if plate.namePlateUnitToken then
-                    CheckUnit(plate.namePlateUnitToken)
-                end
-            end
-        end
-    end
-    CheckUnit("mouseover")
-    CheckUnit("focus")
-
-    if totalMatching > 0 and markedMatching == totalMatching then
-        return true
-    end
-
-    return false
 end
 
 function ns.AdvanceRaidMarkerRotation()
@@ -527,50 +591,105 @@ function ns.GetNextRaidMarker()
     return nil
 end
 
+-- Fuer den Makro-Modus: sind alle sichtbaren Mobs dieses Namens schon markiert?
+function ns.IsMobAlreadyMarked(mobName)
+    local total, marked = 0, 0
+    local function Check(unit)
+        if ns.IsAttackableNPC(unit) and ns.SafeUnitName(unit) == mobName then
+            total = total + 1
+            if ns.UnitHasRaidMarker(unit) then
+                marked = marked + 1
+            end
+        end
+    end
+    ForEachNameplateUnit(Check)
+    Check("mouseover")
+    return total > 0 and marked == total
+end
+
+local lastMarkTime = 0
+
+-- Setzt einen Marker auf das aktuelle Ziel - aber nur, wenn es noch KEINEN hat.
+-- (/tm bzw. SetRaidTarget mit demselben Marker entfernt ihn wieder = Toggle!)
+function ns.TryMarkTarget(expectedName, context)
+    if not ns.db or not ns.db.raidMarkerEnabled or ns.db.markMode ~= "direct" then
+        return false
+    end
+    if not SetRaidTarget then
+        return false
+    end
+    local now = GetTime()
+    if (now - lastMarkTime) < MARK_GUARD_SECONDS then
+        return false -- Server hat den letzten Marker evtl. noch nicht bestaetigt
+    end
+    if not ns.IsAttackableNPC("target") then
+        return false
+    end
+    local targetName = ns.SafeUnitName("target")
+    if expectedName and targetName and targetName ~= expectedName then
+        return false
+    end
+    if ns.db.skipTapped and ns.SafeBool(UnitIsTapDenied, "target") == true then
+        ns.Debug("Ziel gehoert schon jemand anderem, kein Marker.")
+        return false
+    end
+    if ns.UnitHasRaidMarker("target") ~= false then
+        return false -- schon markiert (oder unbekannt): nicht anfassen
+    end
+    local marker = ns.GetNextRaidMarker()
+    if not marker then
+        return false
+    end
+    lastMarkTime = now
+    -- Kontext merken, damit ein ADDON_ACTION_BLOCKED der richtigen Ursache zugeordnet wird
+    ns.lastMarkContext = context
+    local ok, err = pcall(SetRaidTarget, "target", marker)
+    if not ok then
+        ns.Debug("SetRaidTarget Fehler: " .. tostring(err))
+        return false
+    end
+    ns.Debug("Marker " .. marker .. " gesetzt auf " .. tostring(targetName))
+    if ns.db.rotateMarkers then
+        ns.AdvanceRaidMarkerRotation()
+    end
+    return true
+end
+
+-- Wird von ADDON_ACTION_BLOCKED/FORBIDDEN aufgerufen, falls SetRaidTarget geschuetzt ist.
+local function HandleBlockedMarker(context)
+    if context == "auto" then
+        ns.db.autoMarkOnTarget = false
+        ns.Print(ns.L.MSG_AUTOMARK_BLOCKED)
+    else
+        ns.db.markMode = "macro"
+        ns.Print(ns.L.MSG_MARK_MACRO_FALLBACK)
+        ns.RequestBarUpdate()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Testmodus
+---------------------------------------------------------------------------
+
 local function CollectNearbyTestMobs(limit)
-    local found = {}
-    local seenNames = {}
-
+    local found, seen = {}, {}
     local candidates = { "target", "mouseover" }
-    if C_NamePlate and C_NamePlate.GetNamePlates then
-        local plates = C_NamePlate.GetNamePlates()
-        if plates then
-            for _, plate in ipairs(plates) do
-                if plate.namePlateUnitToken then
-                    table.insert(candidates, plate.namePlateUnitToken)
-                end
+    ForEachNameplateUnit(function(unit)
+        table.insert(candidates, unit)
+    end)
+    for _, unit in ipairs(candidates) do
+        if #found >= limit then
+            break
+        end
+        if ns.SafeBool(UnitExists, unit) == true and ns.SafeBool(UnitIsPlayer, unit) == false
+            and ns.SafeBool(UnitIsDeadOrGhost, unit) == false then
+            local name = ns.SafeUnitName(unit)
+            if name and name ~= "" and not seen[name] and not ns.trackedMobs[name] then
+                seen[name] = true
+                table.insert(found, { name = name, creatureID = ExtractCreatureID(unit) })
             end
         end
     end
-    for i = 1, 4 do
-        table.insert(candidates, "party" .. i .. "target")
-    end
-
-    local function TryAddFromPass(requireAttackable)
-        for _, unit in ipairs(candidates) do
-            if #found >= limit then
-                return
-            end
-            if UnitExists(unit) and not UnitIsPlayer(unit) and not UnitIsDeadOrGhost(unit) then
-                if not requireAttackable or UnitCanAttack("player", unit) then
-                    local name = ns.SafeString(UnitName(unit))
-                    if name and name ~= "" and not seenNames[name] and not ns.trackedMobs[name] then
-                        seenNames[name] = true
-                        table.insert(found, {
-                            name = name,
-                            creatureID = ExtractCreatureID(UnitGUID(unit)),
-                        })
-                    end
-                end
-            end
-        end
-    end
-
-    TryAddFromPass(true)
-    if #found < limit then
-        TryAddFromPass(false)
-    end
-
     return found
 end
 
@@ -579,7 +698,6 @@ function ns.ToggleTestMode()
     if ns.testMode then
         local nearby = CollectNearbyTestMobs(2)
         local now = GetTime()
-
         if #nearby > 0 then
             for i, mob in ipairs(nearby) do
                 ns.trackedMobs[mob.name] = {
@@ -595,22 +713,14 @@ function ns.ToggleTestMode()
             ns.Print(string.format(ns.L.MSG_TEST_ON_NEARBY, #nearby))
         else
             ns.trackedMobs["Test Kobold"] = {
-                name = "Test Kobold",
-                creatureID = 10902,
-                questTitle = ns.L.TEST_QUEST_TITLE,
-                objectiveText = ns.L.TEST_OBJECTIVE .. ": 0/5",
-                firstSeen = now,
-                lastSeen = now,
-                isTest = true,
+                name = "Test Kobold", creatureID = 10902,
+                questTitle = ns.L.TEST_QUEST_TITLE, objectiveText = ns.L.TEST_OBJECTIVE .. ": 0/5",
+                firstSeen = now, lastSeen = now, isTest = true,
             }
             ns.trackedMobs["Test Wolf"] = {
-                name = "Test Wolf",
-                creatureID = 299,
-                questTitle = ns.L.TEST_QUEST_TITLE,
-                objectiveText = ns.L.TEST_OBJECTIVE .. ": 2/6",
-                firstSeen = now + 0.01,
-                lastSeen = now,
-                isTest = true,
+                name = "Test Wolf", creatureID = 299,
+                questTitle = ns.L.TEST_QUEST_TITLE, objectiveText = ns.L.TEST_OBJECTIVE .. ": 2/6",
+                firstSeen = now + 0.01, lastSeen = now, isTest = true,
             }
             ns.Print(ns.L.MSG_TEST_ON_FALLBACK)
         end
@@ -622,45 +732,150 @@ function ns.ToggleTestMode()
         end
         ns.Print(ns.L.MSG_TEST_OFF)
     end
-    if ns.RequestBarUpdate then
-        ns.RequestBarUpdate()
+    ns.RequestBarUpdate()
+end
+
+---------------------------------------------------------------------------
+-- Diagnose
+---------------------------------------------------------------------------
+
+function ns.RunApiCheck()
+    local function yn(v)
+        return v and "|cff00ff00ja|r" or "|cffff4444nein|r"
+    end
+    ns.Print("=== API-Check (Interface " .. tostring(select(4, GetBuildInfo())) .. ") ===")
+    ns.Print("Locale: " .. tostring(GetLocale and GetLocale() or "?") .. " (aktiv: " .. ns.GetActiveLocale() .. ")")
+    ns.Print("C_TooltipInfo.GetUnit: " .. yn(C_TooltipInfo and C_TooltipInfo.GetUnit))
+    ns.Print("C_QuestLog.GetInfo: " .. yn(C_QuestLog and C_QuestLog.GetInfo))
+    ns.Print("C_NamePlate.GetNamePlates: " .. yn(C_NamePlate and C_NamePlate.GetNamePlates))
+    ns.Print("Feindliche Namensplaketten an: " .. yn(GetCVarBool and GetCVarBool("nameplateShowEnemies")))
+    ns.Print("Ping-System: " .. yn(ns.PingAvailable()))
+    ns.Print("SetRaidTarget: " .. yn(SetRaidTarget) .. "  Modus: " .. tostring(ns.db.markMode))
+    ns.Print("Secret Values aktiv: " .. yn(type(issecretvalue) == "function"))
+    ns.Print("Spielername: " .. tostring(playerName) .. " / Nachname: " .. tostring(playerSurname))
+    local n = 0
+    for _ in pairs(ns.quests) do
+        n = n + 1
+    end
+    ns.Print("Quests im Log gelesen: " .. n .. "  Gelernte Zuordnungen: " .. ns.CountLearned())
+end
+
+-- /aqtm scan: zeigt die Tooltip-Zeilen von Ziel/Mouseover - hilft beim Fehlersuchen im Spiel
+function ns.DumpTooltip()
+    local unit = ns.SafeBool(UnitExists, "target") and "target" or "mouseover"
+    if ns.SafeBool(UnitExists, unit) ~= true then
+        ns.Print(ns.L.MSG_SCAN_NO_UNIT)
+        return
+    end
+    ns.Print("Tooltip von " .. unit .. ": " .. tostring(ns.SafeUnitName(unit) or "<secret>"))
+    if not (C_TooltipInfo and C_TooltipInfo.GetUnit) then
+        ns.Print("C_TooltipInfo.GetUnit fehlt")
+        return
+    end
+    local ok, data = pcall(C_TooltipInfo.GetUnit, unit)
+    if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then
+        ns.Print("Keine Tooltip-Daten (" .. tostring(data) .. ")")
+        return
+    end
+    for i, line in ipairs(data.lines) do
+        local function show(v)
+            if ns.IsSecret(v) then
+                return "<secret>"
+            end
+            return tostring(v)
+        end
+        ns.Print(string.format("%d: type=%s id=%s completed=%s text=%s", i,
+            show(line.type), show(line.id), show(line.completed), show(line.leftText)))
+    end
+    local status, match = ScanTooltip(unit)
+    ns.Print("Ergebnis: " .. status .. (match and (" -> " .. tostring(match.objectiveText)) or ""))
+end
+
+-- Ohne feindliche Namensplaketten sieht das Addon nur Ziel/Mouseover/Fokus -> viele Mobs fehlen.
+local platesHintShown = false
+function ns.CheckNameplates()
+    if not GetCVarBool or not ns.db then
+        return
+    end
+    if GetCVarBool("nameplateShowEnemies") then
+        ns.platesCheckPending = false
+        return
+    end
+    if ns.db.autoEnablePlates then
+        if InCombatLockdown() then
+            ns.platesCheckPending = true -- CVar nur ausserhalb des Kampfes setzen
+            return
+        end
+        ns.platesCheckPending = false
+        if pcall(SetCVar, "nameplateShowEnemies", "1") then
+            ns.Print(ns.L.MSG_PLATES_ENABLED)
+        end
+    elseif not platesHintShown then
+        platesHintShown = true
+        ns.Print(ns.L.MSG_PLATES_OFF)
     end
 end
 
-function ns.RunApiCheck()
-    ns.Print("=== WoW: Forever API-Check ===")
-    ns.Print("Locale: " .. tostring(GetLocale and GetLocale() or "?") .. " (active: " .. ns.GetActiveLocale() .. ")")
-    ns.Print("C_TooltipInfo.GetUnit: " .. tostring(C_TooltipInfo ~= nil and C_TooltipInfo.GetUnit ~= nil))
-    ns.Print("C_QuestLog.GetInfo: " .. tostring(C_QuestLog ~= nil and C_QuestLog.GetInfo ~= nil))
-    ns.Print("C_NamePlate.GetNamePlates: " .. tostring(C_NamePlate ~= nil and C_NamePlate.GetNamePlates ~= nil))
-    ns.Print("C_Ping: " .. tostring(C_Ping ~= nil) .. " / C_PingSecure: " .. tostring(C_PingSecure ~= nil))
-    ns.Print("UnitIsTapDenied: " .. tostring(UnitIsTapDenied ~= nil))
-    ns.Print("SetRaidTarget: " .. tostring(SetRaidTarget ~= nil))
-    ns.Print("Settings.RegisterCanvasLayoutCategory: " .. tostring(Settings ~= nil and Settings.RegisterCanvasLayoutCategory ~= nil))
+function ns.ForgetLearned()
+    wipe(ns.db.learned)
+    ns.Print(ns.L.MSG_FORGOT)
 end
 
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+
 local eventFrame = CreateFrame("Frame")
-eventFrame:RegisterEvent("ADDON_LOADED")
-eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-eventFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
-eventFrame:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
-eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
-eventFrame:RegisterEvent("UNIT_TARGET")
-eventFrame:RegisterEvent("QUEST_LOG_UPDATE")
-eventFrame:RegisterEvent("UNIT_QUEST_LOG_CHANGED")
-eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-eventFrame:RegisterEvent("RAID_TARGET_UPDATE")
-eventFrame:RegisterEvent("ADDON_ACTION_BLOCKED")
-eventFrame:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+local events = {
+    "ADDON_LOADED",
+    "PLAYER_ENTERING_WORLD",
+    "NAME_PLATE_UNIT_ADDED",
+    "UPDATE_MOUSEOVER_UNIT",
+    "PLAYER_TARGET_CHANGED",
+    "UNIT_TARGET",
+    "QUEST_LOG_UPDATE",
+    "UNIT_QUEST_LOG_CHANGED",
+    "QUEST_REMOVED",
+    "PLAYER_REGEN_ENABLED",
+    "RAID_TARGET_UPDATE",
+    "ADDON_ACTION_BLOCKED",
+    "ADDON_ACTION_FORBIDDEN",
+}
+-- In Forever bricht ein unbekanntes Event die ganze Datei ab -> einzeln absichern
+for _, ev in ipairs(events) do
+    local ok = pcall(eventFrame.RegisterEvent, eventFrame, ev)
+    if not ok then
+        ns.missingEvents = (ns.missingEvents or "") .. ev .. " "
+    end
+end
 
 local tickerStarted = false
+local questRefreshPending = false
+
+local function ScheduleQuestRefresh()
+    if questRefreshPending then
+        return
+    end
+    questRefreshPending = true
+    C_Timer.After(0.2, function()
+        questRefreshPending = false
+        ns.RefreshQuestLog()
+        ns.PruneCompletedQuests()
+        -- Neue/geaenderte Quests: bisher "uninteressante" Mobs sofort neu pruefen
+        wipe(negativeCache)
+    end)
+end
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" then
         if arg1 == addonName then
             ns.InitDB()
+            UpdatePlayerName()
             ns.InitUI()
             ns.InitSettings()
+            if ns.missingEvents then
+                ns.Debug("Events fehlen im Client: " .. ns.missingEvents)
+            end
             if not tickerStarted then
                 tickerStarted = true
                 C_Timer.NewTicker(1.0, function()
@@ -670,42 +885,60 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
             end
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
-        playerName = UnitName("player")
+        UpdatePlayerName()
         ns.RefreshQuestLog()
         ns.PruneCompletedQuests()
         ns.RefreshVisibleUnits()
         ns.RequestBarUpdate()
+        C_Timer.After(3, ns.CheckNameplates)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
-        ns.InspectUnit(arg1)
+        -- Einheit ist beim Event manchmal noch nicht befuellt -> kurz warten
+        local unit = arg1
+        C_Timer.After(0.1, function()
+            ns.InspectUnit(unit)
+        end)
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
-        ns.InspectUnit("mouseover")
+        ns.InspectUnit("mouseover", true)
     elseif event == "PLAYER_TARGET_CHANGED" then
-        ns.InspectUnit("target")
-        if ns.UpdateTargetHighlights then
-            ns.UpdateTargetHighlights()
+        ns.InspectUnit("target", true)
+        local name = ns.SafeUnitName("target")
+        local pending = ns.pendingMark
+        ns.pendingMark = nil
+        if pending and (GetTime() - pending.time) < 1.5 then
+            ns.TryMarkTarget(pending.name, "click")
+        elseif ns.db and ns.db.autoMarkOnTarget and name and ns.trackedMobs[name]
+            and not ns.trackedMobs[name].isTest then
+            ns.TryMarkTarget(name, "auto")
         end
-        if ns.RefreshButtonMacros then
-            ns.RefreshButtonMacros()
-        end
+        ns.UpdateTargetHighlights()
     elseif event == "UNIT_TARGET" then
-        if arg1 and arg1 ~= "player" and arg1:match("^party%d+$") then
+        if type(arg1) == "string" and arg1:match("^party%d$") then
             ns.InspectUnit(arg1 .. "target")
         end
-    elseif event == "QUEST_LOG_UPDATE" or (event == "UNIT_QUEST_LOG_CHANGED" and arg1 == "player") then
-        ns.RefreshQuestLog()
-        ns.PruneCompletedQuests()
+    elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_REMOVED"
+        or (event == "UNIT_QUEST_LOG_CHANGED" and arg1 == "player") then
+        ScheduleQuestRefresh()
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if ns.pendingBarUpdate then
-            ns.pendingBarUpdate = false
-            ns.UpdateBar()
+        -- Im Kampf waren Tooltips evtl. "secret": alles Sichtbare sofort neu pruefen
+        wipe(negativeCache)
+        ns.RefreshVisibleUnits()
+        ns.pendingBarUpdate = false
+        ns.UpdateBar()
+        if ns.platesCheckPending then
+            ns.CheckNameplates()
         end
     elseif event == "RAID_TARGET_UPDATE" then
-        if ns.RefreshButtonMacros then
+        ns.UpdateTargetHighlights()
+        if ns.db and ns.db.markMode == "macro" then
             ns.RefreshButtonMacros()
         end
     elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         if arg1 == addonName then
-            ns.Print(event .. ": " .. tostring(arg2))
+            local fn = tostring(arg2)
+            ns.Debug(event .. ": " .. fn)
+            if fn:find("SetRaidTarget", 1, true) and ns.lastMarkContext then
+                HandleBlockedMarker(ns.lastMarkContext)
+            end
         end
     end
 end)

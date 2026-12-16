@@ -115,21 +115,23 @@ local function CreateCycleButton(parent, labelKey, optionsOrder, getLabelForValu
 end
 
 function ns.OpenSettings()
+    if InCombatLockdown() then
+        ns.Print(ns.L.MSG_NOT_IN_COMBAT)
+        return
+    end
     if settingsCategory and Settings and Settings.OpenToCategory then
         Settings.OpenToCategory(settingsCategory:GetID())
-    elseif InterfaceOptionsFrame_OpenToCategory and panelFrame then
-        InterfaceOptionsFrame_OpenToCategory(panelFrame)
-        InterfaceOptionsFrame_OpenToCategory(panelFrame)
     end
 end
 
 function ns.InitSettings()
-    panelFrame = CreateFrame("Frame", "AutoQuestTargetMacroSettingsPanel", UIParent)
-    panelFrame.name = "AutoQuestTargetMacro"
+    panelFrame = CreateFrame("Frame", "AutoQuestTargetMarkSettingsPanel", UIParent)
+    panelFrame:Hide()
+    panelFrame.name = "AutoQuestTargetMark"
 
     local title = panelFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 16, -16)
-    title:SetText("AutoQuestTargetMacro")
+    title:SetText("AutoQuestTargetMark")
 
     local subtitle = panelFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
@@ -176,6 +178,11 @@ function ns.InitSettings()
         function(v) ns.db.enabled = v; ns.RequestBarUpdate() end
     )), 0, 28)
 
+    PlaceLeft(Track(CreateCheckbox(panelFrame, "OPT_AUTO_PLATES",
+        function() return ns.db.autoEnablePlates end,
+        function(v) ns.db.autoEnablePlates = v; if v then ns.CheckNameplates() end end
+    )), 0, 28)
+
     PlaceLeft(Track(CreateCheckbox(panelFrame, "OPT_LOCKED",
         function() return ns.db.locked end,
         function(v) ns.db.locked = v; ns.RequestBarUpdate() end
@@ -215,7 +222,24 @@ function ns.InitSettings()
     PlaceLeft(Track(CreateCheckbox(panelFrame, "OPT_ROTATE_MARKERS",
         function() return ns.db.rotateMarkers end,
         function(v) ns.db.rotateMarkers = v; ns.RequestBarUpdate() end
-    )), 20, 32)
+    )), 20, 28)
+
+    PlaceLeft(Track(CreateCheckbox(panelFrame, "OPT_SKIP_TAPPED",
+        function() return ns.db.skipTapped end,
+        function(v) ns.db.skipTapped = v end
+    )), 20, 28)
+
+    PlaceLeft(Track(CreateCheckbox(panelFrame, "OPT_AUTOMARK",
+        function() return ns.db.autoMarkOnTarget end,
+        function(v) ns.db.autoMarkOnTarget = v end
+    )), 20, 28)
+
+    PlaceLeft(Track(CreateCycleButton(panelFrame, "OPT_MARK_MODE",
+        { "direct", "macro" },
+        function(v) return ns.L["MARKMODE_" .. tostring(v)] end,
+        function() return ns.db.markMode end,
+        function(v) ns.db.markMode = v; ns.RequestBarUpdate() end
+    )), 20, 36)
 
     PlaceLeft(Track(CreateCycleButton(panelFrame, "OPT_LANGUAGE",
         { "AUTO", "deDE", "enUS" },
@@ -305,13 +329,12 @@ function ns.InitSettings()
     if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
         settingsCategory = Settings.RegisterCanvasLayoutCategory(panelFrame, panelFrame.name)
         Settings.RegisterAddOnCategory(settingsCategory)
-    elseif InterfaceOptions_AddCategory then
-        InterfaceOptions_AddCategory(panelFrame)
     end
 
-    SLASH_AUTOQUESTTARGETMACRO1 = "/aqtm"
-    SLASH_AUTOQUESTTARGETMACRO2 = "/autoquesttargetmacro"
-    SlashCmdList["AUTOQUESTTARGETMACRO"] = function(msg)
+    SLASH_AUTOQUESTTARGETMARK1 = "/aqtm"
+    SLASH_AUTOQUESTTARGETMARK2 = "/aqtmark"
+    SLASH_AUTOQUESTTARGETMARK3 = "/autoquesttargetmark"
+    SlashCmdList["AUTOQUESTTARGETMARK"] = function(msg)
         local cmd = (msg or ""):lower():match("^%s*(%S*)") or ""
         if cmd == "lock" then
             ns.db.locked = true
@@ -325,6 +348,9 @@ function ns.InitSettings()
             ns.db.pingEnabled = not ns.db.pingEnabled
             ns.RequestBarUpdate()
             ns.Print(ns.db.pingEnabled and ns.L.MSG_PING_ON or ns.L.MSG_PING_OFF)
+            if ns.db.pingEnabled and not ns.PingAvailable() then
+                ns.Print(ns.L.MSG_PING_UNAVAILABLE)
+            end
         elseif cmd == "test" then
             ns.ToggleTestMode()
         elseif cmd == "debug" then
@@ -332,6 +358,18 @@ function ns.InitSettings()
             ns.Print(ns.db.debug and ns.L.MSG_DEBUG_ON or ns.L.MSG_DEBUG_OFF)
         elseif cmd == "apicheck" then
             ns.RunApiCheck()
+        elseif cmd == "plates" then
+            ns.db.autoEnablePlates = not ns.db.autoEnablePlates
+            ns.Print(ns.L.OPT_AUTO_PLATES .. ": " .. (ns.db.autoEnablePlates and "AN/ON" or "AUS/OFF"))
+            ns.CheckNameplates()
+        elseif cmd == "scan" then
+            ns.DumpTooltip()
+        elseif cmd == "forget" then
+            ns.ForgetLearned()
+        elseif cmd == "mode" then
+            ns.db.markMode = (ns.db.markMode == "direct") and "macro" or "direct"
+            ns.RequestBarUpdate()
+            ns.Print(ns.L.OPT_MARK_MODE .. ": " .. ns.L["MARKMODE_" .. ns.db.markMode])
         elseif cmd == "reset" then
             ns.ResetPosition()
             ns.Print(ns.L.MSG_POS_RESET)

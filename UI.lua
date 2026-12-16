@@ -8,13 +8,19 @@ local buttons = {}
 
 ns.pendingBarUpdate = false
 
+function ns.PingAvailable()
+    return (C_Ping ~= nil) or (C_PingSecure ~= nil)
+end
+
+-- Im Modus "direct" enthaelt das Makro nur Target (+ Ping). Der Marker wird danach per
+-- SetRaidTarget gesetzt - und nur, wenn das Ziel noch keinen hat (kein /tm-Toggle).
 local function BuildMacroText(entry)
-    local safeName = (entry.name or ""):gsub("[\r\n]", "")
+    local safeName = (entry.name or ""):gsub("[\r\n;]", "")
     local lines = {
         "/cleartarget",
         "/targetexact " .. safeName,
     }
-    if ns.db and ns.db.pingEnabled then
+    if ns.db.pingEnabled and ns.PingAvailable() then
         local pingType = ns.db.pingType or "auto"
         if pingType == "auto" then
             table.insert(lines, "/ping [@target,exists,nodead,harm]")
@@ -22,19 +28,55 @@ local function BuildMacroText(entry)
             table.insert(lines, "/ping [@target,exists,nodead,harm] " .. pingType)
         end
     end
-    if ns.db and ns.db.raidMarkerEnabled then
-        if not ns.IsMobAlreadyMarked(entry.name) then
-            local marker = ns.GetNextRaidMarker()
-            if marker and marker > 0 then
-                table.insert(lines, "/tm [@target,exists,nodead,harm] " .. tostring(marker))
-            end
+    if ns.db.raidMarkerEnabled and ns.db.markMode == "macro" and not ns.IsMobAlreadyMarked(entry.name) then
+        local marker = ns.GetNextRaidMarker()
+        if marker then
+            table.insert(lines, "/tm [@target,exists,nodead,harm] " .. marker)
         end
     end
     return table.concat(lines, "\n")
 end
 
+local function MatchesClickPhase(down)
+    if down ~= nil and GetCVarBool then
+        local useKeyDown = GetCVarBool("ActionButtonUseKeyDown")
+        if useKeyDown ~= nil and down ~= useKeyDown then
+            return false
+        end
+    end
+    return true
+end
+
+local function SetPortrait(btn, entry)
+    local model = btn.model
+    if entry.creatureID then
+        if btn.portraitKey ~= "c" .. entry.creatureID then
+            btn.portraitKey = "c" .. entry.creatureID
+            model:ClearModel()
+            pcall(model.SetCreature, model, entry.creatureID)
+        end
+        model:Show()
+        btn.fallbackIcon:SetAlpha(0.2)
+        return
+    end
+    -- Keine lesbare GUID (secret): Modell direkt von einer sichtbaren Einheit uebernehmen
+    if btn.portraitKey ~= "n" .. entry.name then
+        local unit = ns.FindVisibleUnitByName(entry.name)
+        if unit and pcall(model.SetUnit, model, unit) then
+            btn.portraitKey = "n" .. entry.name
+            model:Show()
+            btn.fallbackIcon:SetAlpha(0.2)
+            return
+        end
+        btn.portraitKey = nil
+        model:ClearModel()
+        model:Hide()
+        btn.fallbackIcon:SetAlpha(0.85)
+    end
+end
+
 local function CreateMobButton(index)
-    local btn = CreateFrame("Button", "AutoQuestTargetMacroButton" .. index, barFrame, "SecureActionButtonTemplate")
+    local btn = CreateFrame("Button", "AutoQuestTargetMarkButton" .. index, barFrame, "SecureActionButtonTemplate")
     btn:RegisterForClicks("AnyUp", "AnyDown")
     btn:SetAttribute("type1", "macro")
     btn:SetAttribute("macrotext1", "")
@@ -42,7 +84,6 @@ local function CreateMobButton(index)
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0.08, 0.08, 0.1, 0.85)
-    btn.bg = bg
 
     local fallbackIcon = btn:CreateTexture(nil, "ARTWORK")
     fallbackIcon:SetPoint("TOPLEFT", 3, -3)
@@ -69,6 +110,7 @@ local function CreateMobButton(index)
     local border = CreateFrame("Frame", nil, btn, "BackdropTemplate")
     border:EnableMouse(false)
     border:SetAllPoints()
+    border:SetFrameLevel(model:GetFrameLevel() + 1)
     border:SetBackdrop({
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
         edgeSize = 12,
@@ -80,23 +122,13 @@ local function CreateMobButton(index)
     highlight:SetAllPoints()
     highlight:SetColorTexture(1, 1, 1, 0.15)
 
-    local nameText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local nameText = border:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     nameText:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 2, 2)
     nameText:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
     nameText:SetJustifyH("CENTER")
     nameText:SetWordWrap(false)
     nameText:SetTextColor(1, 0.92, 0.6)
     btn.nameText = nameText
-
-    local function MatchesClickPhase(down)
-        if down ~= nil and GetCVarBool then
-            local useKeyDown = GetCVarBool("ActionButtonUseKeyDown")
-            if useKeyDown ~= nil and down ~= useKeyDown then
-                return false
-            end
-        end
-        return true
-    end
 
     btn:SetScript("PreClick", function(self, mouseButton, down)
         if mouseButton ~= "LeftButton" or not MatchesClickPhase(down) then
@@ -116,9 +148,15 @@ local function CreateMobButton(index)
         end
         ns.Debug("PostClick: " .. tostring(self.mobName) .. " (" .. tostring(mouseButton) .. ")")
         if mouseButton == "LeftButton" then
-            if ns.db and ns.db.raidMarkerEnabled and ns.db.rotateMarkers then
-                ns.AdvanceRaidMarkerRotation()
-                if ns.RefreshButtonMacros then
+            if ns.db.raidMarkerEnabled and self.mobName then
+                if ns.db.markMode == "direct" then
+                    -- Ziel wurde durch das Makro gerade gesetzt; falls noch nicht sichtbar,
+                    -- erledigt PLAYER_TARGET_CHANGED den Marker.
+                    if not ns.TryMarkTarget(self.mobName, "click") then
+                        ns.pendingMark = { name = self.mobName, time = GetTime() }
+                    end
+                elseif ns.db.rotateMarkers then
+                    ns.AdvanceRaidMarkerRotation()
                     ns.RefreshButtonMacros()
                 end
             end
@@ -144,7 +182,7 @@ local function CreateMobButton(index)
         end
         GameTooltip:AddLine(" ")
         local leftAction = ns.L.TT_LEFT_TARGET
-            .. (ns.db.pingEnabled and ns.L.TT_PLUS_PING or "")
+            .. ((ns.db.pingEnabled and ns.PingAvailable()) and ns.L.TT_PLUS_PING or "")
             .. (ns.db.raidMarkerEnabled and ns.L.TT_PLUS_MARKER or "")
         GameTooltip:AddLine(leftAction, 0.7, 1, 0.7)
         GameTooltip:AddLine(ns.L.TT_RIGHT_DISMISS, 0.8, 0.6, 0.6)
@@ -160,7 +198,7 @@ local function CreateMobButton(index)
 end
 
 function ns.UpdateTargetHighlights()
-    local targetName = UnitExists("target") and ns.SafeString(UnitName("target")) or nil
+    local targetName = ns.SafeUnitName("target")
     for _, btn in ipairs(buttons) do
         if btn:IsShown() and btn.mobName then
             if targetName and targetName == btn.mobName then
@@ -274,20 +312,7 @@ function ns.UpdateBar()
             btn.objectiveText = entry.objectiveText
             btn.nameText:SetText(entry.name)
             btn:SetAttribute("macrotext1", BuildMacroText(entry))
-
-            if entry.creatureID and btn.loadedCreatureID ~= entry.creatureID then
-                btn.loadedCreatureID = entry.creatureID
-                btn.model:ClearModel()
-                btn.model:SetCreature(entry.creatureID)
-                btn.model:Show()
-                btn.fallbackIcon:SetAlpha(0.2)
-            elseif not entry.creatureID then
-                btn.loadedCreatureID = nil
-                btn.model:ClearModel()
-                btn.model:Hide()
-                btn.fallbackIcon:SetAlpha(0.85)
-            end
-
+            SetPortrait(btn, entry)
             btn:Show()
         else
             btn.mobName = nil
@@ -302,7 +327,7 @@ function ns.UpdateBar()
         barFrame:SetSize(totalW, totalH)
         barFrame:Show()
     elseif not ns.db.locked then
-        barFrame:SetSize(size, size)
+        barFrame:SetSize(size * 3, size)
         barFrame:Show()
     else
         barFrame:Hide()
@@ -322,15 +347,9 @@ function ns.UpdateBar()
 end
 
 function ns.InitUI()
-    barFrame = CreateFrame("Frame", "AutoQuestTargetMacroFrame", UIParent)
+    barFrame = CreateFrame("Frame", "AutoQuestTargetMarkFrame", UIParent)
     barFrame:SetSize(44, 44)
-    barFrame:SetPoint(
-        ns.db.point or "CENTER",
-        UIParent,
-        ns.db.relativePoint or "CENTER",
-        ns.db.x or 0,
-        ns.db.y or -180
-    )
+    barFrame:SetPoint(ns.db.point or "CENTER", UIParent, ns.db.relativePoint or "CENTER", ns.db.x or 0, ns.db.y or -180)
     barFrame:SetMovable(true)
     barFrame:SetClampedToScreen(true)
     barFrame:RegisterForDrag("LeftButton")

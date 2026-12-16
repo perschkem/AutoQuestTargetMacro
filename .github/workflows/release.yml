@@ -26,20 +26,20 @@ jobs:
         env:
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          mkdir -p dist/AutoQuestTargetMacro
-          cp AutoQuestTargetMacro.toc *.lua README.md dist/AutoQuestTargetMacro/
-          (cd dist && zip -r "AutoQuestTargetMacro-${TAG_NAME}.zip" AutoQuestTargetMacro)
+          mkdir -p dist/AutoQuestTargetMark
+          cp AutoQuestTargetMark.toc *.lua README.md dist/AutoQuestTargetMark/
+          (cd dist && zip -r "AutoQuestTargetMark-${TAG_NAME}.zip" AutoQuestTargetMark)
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          ZIP_FILE="dist/AutoQuestTargetMacro-${TAG_NAME}.zip"
+          ZIP_FILE="dist/AutoQuestTargetMark-${TAG_NAME}.zip"
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "$ZIP_FILE" --clobber
           else
             gh release create "$TAG_NAME" "$ZIP_FILE" \
-              --title "AutoQuestTargetMacro ${TAG_NAME}" \
+              --title "AutoQuestTargetMark ${TAG_NAME}" \
               --generate-notes
           fi
