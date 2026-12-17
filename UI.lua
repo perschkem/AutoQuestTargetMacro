@@ -502,7 +502,6 @@ function ns.UpdateBar()
     end
 
     ns.UpdateTargetHighlights()
-end    ns.UpdateTargetHighlights()
 end
 
 function ns.InitUI()
