@@ -470,17 +470,27 @@ function ns.InspectUnit(unit, force)
     end
 end
 
+-- Alle Namensplaketten-Einheiten. Zwei Wege, weil Ersatz-Plaketten (z. B. von anderen Addons)
+-- das Feld namePlateUnitToken nicht immer setzen: zusaetzlich nameplate1..40 direkt abfragen.
+local MAX_NAMEPLATES = 40
 local function ForEachNameplateUnit(fn)
-    if not (C_NamePlate and C_NamePlate.GetNamePlates) then
-        return
+    local seen = {}
+    if C_NamePlate and C_NamePlate.GetNamePlates then
+        local ok, plates = pcall(C_NamePlate.GetNamePlates)
+        if ok and type(plates) == "table" then
+            for _, plate in ipairs(plates) do
+                local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+                if type(unit) == "string" and not ns.IsSecret(unit) and not seen[unit] then
+                    seen[unit] = true
+                    fn(unit)
+                end
+            end
+        end
     end
-    local ok, plates = pcall(C_NamePlate.GetNamePlates)
-    if not ok or type(plates) ~= "table" then
-        return
-    end
-    for _, plate in ipairs(plates) do
-        local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-        if unit then
+    for i = 1, MAX_NAMEPLATES do
+        local unit = "nameplate" .. i
+        if not seen[unit] and ns.SafeBool(UnitExists, unit) == true then
+            seen[unit] = true
             fn(unit)
         end
     end
@@ -703,6 +713,27 @@ function ns.RunApiCheck()
 end
 
 -- /aqtm scan: zeigt die Tooltip-Zeilen von Ziel/Mouseover - hilft beim Fehlersuchen im Spiel
+function ns.DumpNearby()
+    local total, attackable = 0, 0
+    ns.Print("=== Mobs in der Naehe ===")
+    ns.Print("Feindliche Namensplaketten an: " .. tostring(GetCVarBool and GetCVarBool("nameplateShowEnemies")))
+    ForEachNameplateUnit(function(unit)
+        total = total + 1
+        if ns.IsAttackableNPC(unit) then
+            attackable = attackable + 1
+            local name = ns.SafeUnitName(unit)
+            local status, match = ScanTooltip(unit)
+            local tracked = name and ns.trackedMobs[name] and " [Leiste]" or ""
+            ns.Print(string.format("%s: %s -> %s%s%s", unit, tostring(name or "<secret>"), status,
+                (match and (" (" .. tostring(match.objectiveText) .. ")") or ""), tracked))
+        end
+    end)
+    ns.Print(string.format("Plaketten: %d, angreifbare NPCs: %d", total, attackable))
+    if total == 0 then
+        ns.Print("Keine Plaketten gefunden: Taste V (feindliche Namensplaketten) einschalten.")
+    end
+end
+
 function ns.DumpTooltip()
     local unit = ns.SafeBool(UnitExists, "target") and "target" or "mouseover"
     if ns.SafeBool(UnitExists, unit) ~= true then

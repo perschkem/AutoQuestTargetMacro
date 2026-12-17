@@ -35,6 +35,7 @@ Wenn das alte **AutoQuestTargetMacro** noch installiert ist, deaktiviere es, den
 | `/aqtm size <24-96>` | Größe der Buttons |
 | `/aqtm ping` | Ping an/aus |
 | `/aqtm plates` | Automatisches Einschalten der feindlichen Namensplaketten an/aus |
+| `/aqtm nearby` | Zeigt alle Mobs in Plaketten-Reichweite und ob sie als Questmob erkannt werden |
 | `/aqtm scan` | Tooltip-Zeilen von Ziel/Mouseover im Chat ausgeben (Fehlersuche) |
 | `/aqtm apicheck` | Prüfen, welche APIs der Client hat |
 | `/aqtm forget` | Gelernte Zuordnungen löschen |

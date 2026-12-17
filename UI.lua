@@ -49,27 +49,11 @@ local function MatchesClickPhase(down)
 end
 
 -- Farben
-local RING_NORMAL = { 0.30, 0.33, 0.38 }
-local RING_TARGET = { 1.00, 0.80, 0.20 }
-local NAME_NORMAL = { 0.92, 0.92, 0.92 }
+local BORDER_NORMAL = { 0.22, 0.24, 0.28 }
+local BORDER_TARGET = { 1.00, 0.80, 0.20 }
+local NAME_NORMAL = { 0.95, 0.95, 0.95 }
 local NAME_TARGET = { 1.00, 0.82, 0.25 }
-local CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local FALLBACK_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
-
-local function CreateCircleMask(btn)
-    if not btn.CreateMaskTexture then
-        return nil -- Client ohne Masken: Buttons bleiben eckig
-    end
-    local mask = btn:CreateMaskTexture()
-    mask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    return mask
-end
-
-local function AddMask(tex, mask)
-    if mask and tex.AddMaskTexture then
-        tex:AddMaskTexture(mask)
-    end
-end
 
 -- 2D-Portrait von einer sichtbaren Einheit. Das Bild bleibt auf dem Button, auch wenn der
 -- Mob spaeter ausser Reichweite ist. (Das 3D-Modell zeigte fuer ungecachte Kreaturen ein blaues "?".)
@@ -78,7 +62,7 @@ local function SetPortrait(btn, entry)
         return
     end
     local unit = ns.FindVisibleUnitByName(entry.name)
-    if unit and SetPortraitTexture and pcall(SetPortraitTexture, btn.portrait, unit) then
+    if unit and SetPortraitTexture and pcall(SetPortraitTexture, btn.portrait, unit, true) then
         btn.portraitName = entry.name
         btn.portrait:Show()
         btn.fallbackIcon:Hide()
@@ -112,32 +96,38 @@ local function ProgressOf(entry)
     return ""
 end
 
--- Groessenabhaengige Teile eines Buttons anordnen
-local function LayoutButton(btn, size, vertical, labelWidth)
+-- Groessenabhaengige Teile eines Buttons anordnen (kompakt: alles innerhalb des Quadrats)
+local function LayoutButton(btn, size)
     btn:SetSize(size, size)
-    local inset = math.max(2, math.floor(size * 0.07 + 0.5))
-    for _, region in ipairs({ btn.inner, btn.portrait, btn.hover, btn.innerMask }) do
-        if region then
-            region:ClearAllPoints()
-            region:SetPoint("TOPLEFT", inset, -inset)
-            region:SetPoint("BOTTOMRIGHT", -inset, inset)
-        end
+    local inset = (size >= 40) and 2 or 1
+    for _, region in ipairs({ btn.inner, btn.portrait, btn.hover }) do
+        region:ClearAllPoints()
+        region:SetPoint("TOPLEFT", inset, -inset)
+        region:SetPoint("BOTTOMRIGHT", -inset, inset)
     end
-    btn.fallbackIcon:SetSize(size * 0.5, size * 0.5)
-    local markerSize = math.max(12, math.floor(size * 0.38 + 0.5))
+    btn.fallbackIcon:SetSize(size * 0.45, size * 0.45)
+    btn.fallbackIcon:ClearAllPoints()
+    btn.fallbackIcon:SetPoint("CENTER", 0, size * 0.08)
+
+    local fontSize = math.max(8, math.floor(size * 0.2 + 0.5))
+    local stripHeight = fontSize + 4
+    btn.nameStrip:ClearAllPoints()
+    btn.nameStrip:SetPoint("BOTTOMLEFT", inset, inset)
+    btn.nameStrip:SetPoint("BOTTOMRIGHT", -inset, inset)
+    btn.nameStrip:SetHeight(stripHeight)
+    btn.nameText:SetFont(STANDARD_TEXT_FONT, fontSize, "OUTLINE")
+    btn.nameText:ClearAllPoints()
+    btn.nameText:SetPoint("BOTTOMLEFT", inset + 1, inset + 2)
+    btn.nameText:SetPoint("BOTTOMRIGHT", -inset - 1, inset + 2)
+
+    btn.progressText:SetFont(STANDARD_TEXT_FONT, fontSize, "OUTLINE")
+    btn.progressText:ClearAllPoints()
+    btn.progressText:SetPoint("TOPRIGHT", -inset - 1, -inset - 1)
+
+    local markerSize = math.max(10, math.floor(size * 0.32 + 0.5))
     btn.markerIcon:SetSize(markerSize, markerSize)
     btn.markerIcon:ClearAllPoints()
-    btn.markerIcon:SetPoint("CENTER", btn, "TOPRIGHT", -size * 0.12, -size * 0.12)
-
-    btn.nameText:ClearAllPoints()
-    btn.nameText:SetWidth(labelWidth)
-    if vertical then
-        btn.nameText:SetPoint("LEFT", btn, "RIGHT", 6, 0)
-        btn.nameText:SetJustifyH("LEFT")
-    else
-        btn.nameText:SetPoint("TOP", btn, "BOTTOM", 0, -2)
-        btn.nameText:SetJustifyH("CENTER")
-    end
+    btn.markerIcon:SetPoint("TOPLEFT", inset, -inset)
 end
 
 local function CreateMobButton(index)
@@ -159,56 +149,47 @@ local function CreateMobButton(index)
         ns.StopBarMove()
     end)
 
-    -- Optik: runder Portrait-Button mit Ring, Fortschritt und Raid-Marker
-    btn.outerMask = CreateCircleMask(btn)
-    if btn.outerMask then
-        btn.outerMask:SetAllPoints()
-    end
-    btn.innerMask = CreateCircleMask(btn)
-
+    -- Optik: quadratisch, dunkler Hintergrund, Rahmen (gold = aktuelles Ziel),
+    -- Name im Streifen unten, Fortschritt oben rechts, Raid-Marker oben links
     local ring = btn:CreateTexture(nil, "BACKGROUND", nil, 0)
     ring:SetAllPoints()
     ring:SetColorTexture(1, 1, 1, 1)
-    ring:SetVertexColor(unpack(RING_NORMAL))
-    AddMask(ring, btn.outerMask)
+    ring:SetVertexColor(unpack(BORDER_NORMAL))
     btn.ring = ring
 
     local inner = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
     inner:SetColorTexture(0.05, 0.05, 0.07, 1)
-    AddMask(inner, btn.innerMask)
     btn.inner = inner
 
     local portrait = btn:CreateTexture(nil, "ARTWORK", nil, 0)
-    AddMask(portrait, btn.innerMask)
+    portrait:SetTexCoord(0.12, 0.88, 0.08, 0.84)
     portrait:Hide()
     btn.portrait = portrait
 
     local fallbackIcon = btn:CreateTexture(nil, "ARTWORK", nil, 1)
-    fallbackIcon:SetPoint("CENTER")
     fallbackIcon:SetTexture(FALLBACK_ICON)
     btn.fallbackIcon = fallbackIcon
 
     local hover = btn:CreateTexture(nil, "HIGHLIGHT")
     hover:SetColorTexture(1, 1, 1, 0.14)
-    AddMask(hover, btn.innerMask)
     btn.hover = hover
+
+    local nameStrip = btn:CreateTexture(nil, "OVERLAY", nil, 0)
+    nameStrip:SetColorTexture(0, 0, 0, 0.6)
+    btn.nameStrip = nameStrip
 
     local markerIcon = btn:CreateTexture(nil, "OVERLAY", nil, 2)
     markerIcon:Hide()
     btn.markerIcon = markerIcon
 
-    local progressText = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-    progressText:SetPoint("BOTTOM", btn, "BOTTOM", 0, 2)
+    local progressText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    progressText:SetJustifyH("RIGHT")
     progressText:SetTextColor(1, 1, 1)
     btn.progressText = progressText
 
-    local nameText = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    nameText:SetWordWrap(true)
-    if nameText.SetMaxLines then
-        nameText:SetMaxLines(2)
-    end
-    nameText:SetShadowColor(0, 0, 0, 1)
-    nameText:SetShadowOffset(1, -1)
+    local nameText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    nameText:SetJustifyH("CENTER")
+    nameText:SetWordWrap(false)
     nameText:SetTextColor(unpack(NAME_NORMAL))
     btn.nameText = nameText
 
@@ -280,7 +261,7 @@ function ns.UpdateTargetHighlights()
     for _, btn in ipairs(buttons) do
         if btn:IsShown() and btn.mobName then
             local isTarget = targetName and targetName == btn.mobName
-            btn.ring:SetVertexColor(unpack(isTarget and RING_TARGET or RING_NORMAL))
+            btn.ring:SetVertexColor(unpack(isTarget and BORDER_TARGET or BORDER_NORMAL))
             btn.nameText:SetTextColor(unpack(isTarget and NAME_TARGET or NAME_NORMAL))
 
             local unit = ns.FindVisibleUnitByName(btn.mobName)
@@ -417,11 +398,7 @@ function ns.UpdateBar()
     local size = ns.db.buttonSize or 44
     local spacing = ns.db.spacing or 6
     local vertical = (ns.db.orientation == "VERTICAL")
-    local labelWidth = vertical and 130 or (size + spacing + 14)
-    local labelHeight = 24
-    local pad = vertical and 0 or math.floor((labelWidth - size) / 2)
-    local stepX = size + spacing + 14
-    local stepY = size + spacing
+    local step = size + spacing
 
     -- Buttons behalten ihren Mob, damit das Portrait nicht verloren geht
     local shownNames = {}
@@ -443,12 +420,12 @@ function ns.UpdateBar()
     for slot = 1, count do
         local entry = list[slot]
         local btn = byName[entry.name] or table.remove(free, 1)
-        LayoutButton(btn, size, vertical, labelWidth)
+        LayoutButton(btn, size)
         btn:ClearAllPoints()
         if vertical then
-            btn:SetPoint("TOPLEFT", barFrame, "TOPLEFT", 0, -((slot - 1) * stepY))
+            btn:SetPoint("TOPLEFT", barFrame, "TOPLEFT", 0, -((slot - 1) * step))
         else
-            btn:SetPoint("TOPLEFT", barFrame, "TOPLEFT", pad + (slot - 1) * stepX, 0)
+            btn:SetPoint("TOPLEFT", barFrame, "TOPLEFT", (slot - 1) * step, 0)
         end
         btn.mobName = entry.name
         btn.questTitle = entry.questTitle
@@ -467,15 +444,12 @@ function ns.UpdateBar()
 
     local showPlaceholder = false
     if count > 0 then
-        local totalW, totalH
+        local length = count * size + (count - 1) * spacing
         if vertical then
-            totalW = size + 6 + labelWidth
-            totalH = count * size + (count - 1) * spacing
+            barFrame:SetSize(size, length)
         else
-            totalW = pad * 2 + count * size + (count - 1) * (stepX - size)
-            totalH = size + labelHeight
+            barFrame:SetSize(length, size)
         end
-        barFrame:SetSize(totalW, totalH)
         barFrame:Show()
     elseif not ns.db.locked then
         barFrame:SetSize(math.max(size * 3, 150), size)
@@ -491,7 +465,7 @@ function ns.UpdateBar()
     end
 
     if headerBar then
-        headerBar:SetWidth(math.max(barFrame:GetWidth(), 140))
+        headerBar:SetWidth(math.max(barFrame:GetWidth(), 100))
         if not ns.db.locked then
             headerBar:Show()
             barFrame:EnableMouse(true)

@@ -50,7 +50,7 @@ local STRINGS = {
 
         BTN_TEST = "Toggle Test Mobs",
         BTN_RESET = "Reset Position",
-        SLASH_HINT = "Commands: /aqtm, /aqtm test, /aqtm lock, /aqtm scale, /aqtm size, /aqtm ping, /aqtm plates, /aqtm scan, /aqtm apicheck, /aqtm forget",
+        SLASH_HINT = "Commands: /aqtm, /aqtm test, /aqtm lock, /aqtm scale, /aqtm size, /aqtm ping, /aqtm plates, /aqtm nearby, /aqtm scan, /aqtm apicheck, /aqtm forget",
 
         TT_LEFT_TARGET = "Left-click: Target",
         TT_PLUS_PING = " + Ping",
@@ -133,7 +133,7 @@ local STRINGS = {
 
         BTN_TEST = "Test-Mobs umschalten",
         BTN_RESET = "Position zuruecksetzen",
-        SLASH_HINT = "Befehle: /aqtm, /aqtm test, /aqtm lock, /aqtm scale, /aqtm size, /aqtm ping, /aqtm plates, /aqtm scan, /aqtm apicheck, /aqtm forget",
+        SLASH_HINT = "Befehle: /aqtm, /aqtm test, /aqtm lock, /aqtm scale, /aqtm size, /aqtm ping, /aqtm plates, /aqtm nearby, /aqtm scan, /aqtm apicheck, /aqtm forget",
 
         TT_LEFT_TARGET = "Linksklick: Anvisieren",
         TT_PLUS_PING = " + Ping",
