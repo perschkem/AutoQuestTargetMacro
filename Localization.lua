@@ -3,7 +3,8 @@ local addonName, ns = ...
 local STRINGS = {
     enUS = {
         ADDON_SUBTITLE = "Dynamic quest mob bar with target, ping (if enabled in game), and raid marker.",
-        HEADER_DRAG = "Quest Mobs (Drag)",
+        HEADER_DRAG = "Quest Mobs",
+        EMPTY_HINT = "Quest mobs appear here",
         SEC_BEHAVIOR = "Behavior & Target Actions",
         SEC_LAYOUT = "Bar & Timer",
 
@@ -85,7 +86,8 @@ local STRINGS = {
 
     deDE = {
         ADDON_SUBTITLE = "Dynamische Questmob-Leiste mit Target, Ping (sofern im Spiel aktiv) und Raid-Marker.",
-        HEADER_DRAG = "Questmobs (Ziehen)",
+        HEADER_DRAG = "Questmobs",
+        EMPTY_HINT = "Hier erscheinen Questmobs",
         SEC_BEHAVIOR = "Verhalten & Ziel-Aktionen",
         SEC_LAYOUT = "Leiste & Timer",
 

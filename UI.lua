@@ -48,31 +48,95 @@ local function MatchesClickPhase(down)
     return true
 end
 
+-- Farben
+local RING_NORMAL = { 0.30, 0.33, 0.38 }
+local RING_TARGET = { 1.00, 0.80, 0.20 }
+local NAME_NORMAL = { 0.92, 0.92, 0.92 }
+local NAME_TARGET = { 1.00, 0.82, 0.25 }
+local CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local FALLBACK_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
+
+local function CreateCircleMask(btn)
+    if not btn.CreateMaskTexture then
+        return nil -- Client ohne Masken: Buttons bleiben eckig
+    end
+    local mask = btn:CreateMaskTexture()
+    mask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    return mask
+end
+
+local function AddMask(tex, mask)
+    if mask and tex.AddMaskTexture then
+        tex:AddMaskTexture(mask)
+    end
+end
+
+-- 2D-Portrait von einer sichtbaren Einheit. Das Bild bleibt auf dem Button, auch wenn der
+-- Mob spaeter ausser Reichweite ist. (Das 3D-Modell zeigte fuer ungecachte Kreaturen ein blaues "?".)
 local function SetPortrait(btn, entry)
-    local model = btn.model
-    if entry.creatureID then
-        if btn.portraitKey ~= "c" .. entry.creatureID then
-            btn.portraitKey = "c" .. entry.creatureID
-            model:ClearModel()
-            pcall(model.SetCreature, model, entry.creatureID)
-        end
-        model:Show()
-        btn.fallbackIcon:SetAlpha(0.2)
+    if btn.portraitName == entry.name then
         return
     end
-    -- Keine lesbare GUID (secret): Modell direkt von einer sichtbaren Einheit uebernehmen
-    if btn.portraitKey ~= "n" .. entry.name then
-        local unit = ns.FindVisibleUnitByName(entry.name)
-        if unit and pcall(model.SetUnit, model, unit) then
-            btn.portraitKey = "n" .. entry.name
-            model:Show()
-            btn.fallbackIcon:SetAlpha(0.2)
-            return
+    local unit = ns.FindVisibleUnitByName(entry.name)
+    if unit and SetPortraitTexture and pcall(SetPortraitTexture, btn.portrait, unit) then
+        btn.portraitName = entry.name
+        btn.portrait:Show()
+        btn.fallbackIcon:Hide()
+        return
+    end
+    btn.portrait:Hide()
+    btn.fallbackIcon:Show()
+end
+
+-- Fehlende Portraits nachholen, sobald der Mob sichtbar wird (laeuft auch im Kampf)
+function ns.RefreshPortraits()
+    for _, btn in ipairs(buttons) do
+        if btn:IsShown() and btn.mobName and btn.portraitName ~= btn.mobName then
+            local entry = ns.trackedMobs[btn.mobName]
+            if entry then
+                SetPortrait(btn, entry)
+            end
         end
-        btn.portraitKey = nil
-        model:ClearModel()
-        model:Hide()
-        btn.fallbackIcon:SetAlpha(0.85)
+    end
+end
+
+local function ProgressOf(entry)
+    local text = entry.objectiveText
+    if type(text) ~= "string" then
+        return ""
+    end
+    local have, need = text:match("(%d+)%s*/%s*(%d+)")
+    if have then
+        return have .. "/" .. need
+    end
+    return ""
+end
+
+-- Groessenabhaengige Teile eines Buttons anordnen
+local function LayoutButton(btn, size, vertical, labelWidth)
+    btn:SetSize(size, size)
+    local inset = math.max(2, math.floor(size * 0.07 + 0.5))
+    for _, region in ipairs({ btn.inner, btn.portrait, btn.hover, btn.innerMask }) do
+        if region then
+            region:ClearAllPoints()
+            region:SetPoint("TOPLEFT", inset, -inset)
+            region:SetPoint("BOTTOMRIGHT", -inset, inset)
+        end
+    end
+    btn.fallbackIcon:SetSize(size * 0.5, size * 0.5)
+    local markerSize = math.max(12, math.floor(size * 0.38 + 0.5))
+    btn.markerIcon:SetSize(markerSize, markerSize)
+    btn.markerIcon:ClearAllPoints()
+    btn.markerIcon:SetPoint("CENTER", btn, "TOPRIGHT", -size * 0.12, -size * 0.12)
+
+    btn.nameText:ClearAllPoints()
+    btn.nameText:SetWidth(labelWidth)
+    if vertical then
+        btn.nameText:SetPoint("LEFT", btn, "RIGHT", 6, 0)
+        btn.nameText:SetJustifyH("LEFT")
+    else
+        btn.nameText:SetPoint("TOP", btn, "BOTTOM", 0, -2)
+        btn.nameText:SetJustifyH("CENTER")
     end
 end
 
@@ -95,53 +159,57 @@ local function CreateMobButton(index)
         ns.StopBarMove()
     end)
 
-    local bg = btn:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.08, 0.08, 0.1, 0.85)
+    -- Optik: runder Portrait-Button mit Ring, Fortschritt und Raid-Marker
+    btn.outerMask = CreateCircleMask(btn)
+    if btn.outerMask then
+        btn.outerMask:SetAllPoints()
+    end
+    btn.innerMask = CreateCircleMask(btn)
 
-    local fallbackIcon = btn:CreateTexture(nil, "ARTWORK")
-    fallbackIcon:SetPoint("TOPLEFT", 3, -3)
-    fallbackIcon:SetPoint("BOTTOMRIGHT", -3, 3)
-    fallbackIcon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-    fallbackIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    fallbackIcon:SetAlpha(0.35)
+    local ring = btn:CreateTexture(nil, "BACKGROUND", nil, 0)
+    ring:SetAllPoints()
+    ring:SetColorTexture(1, 1, 1, 1)
+    ring:SetVertexColor(unpack(RING_NORMAL))
+    AddMask(ring, btn.outerMask)
+    btn.ring = ring
+
+    local inner = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
+    inner:SetColorTexture(0.05, 0.05, 0.07, 1)
+    AddMask(inner, btn.innerMask)
+    btn.inner = inner
+
+    local portrait = btn:CreateTexture(nil, "ARTWORK", nil, 0)
+    AddMask(portrait, btn.innerMask)
+    portrait:Hide()
+    btn.portrait = portrait
+
+    local fallbackIcon = btn:CreateTexture(nil, "ARTWORK", nil, 1)
+    fallbackIcon:SetPoint("CENTER")
+    fallbackIcon:SetTexture(FALLBACK_ICON)
     btn.fallbackIcon = fallbackIcon
 
-    local model = CreateFrame("PlayerModel", nil, btn)
-    model:EnableMouse(false)
-    model:SetPoint("TOPLEFT", 3, -3)
-    model:SetPoint("BOTTOMRIGHT", -3, 3)
-    model:SetScript("OnModelLoaded", function(self)
-        if self.SetPortraitZoom then
-            self:SetPortraitZoom(0.85)
-        end
-        if self.SetFacing then
-            self:SetFacing(0.3)
-        end
-    end)
-    btn.model = model
+    local hover = btn:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetColorTexture(1, 1, 1, 0.14)
+    AddMask(hover, btn.innerMask)
+    btn.hover = hover
 
-    local border = CreateFrame("Frame", nil, btn, "BackdropTemplate")
-    border:EnableMouse(false)
-    border:SetAllPoints()
-    border:SetFrameLevel(model:GetFrameLevel() + 1)
-    border:SetBackdrop({
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        edgeSize = 12,
-    })
-    border:SetBackdropBorderColor(0.35, 0.75, 1.0, 0.9)
-    btn.border = border
+    local markerIcon = btn:CreateTexture(nil, "OVERLAY", nil, 2)
+    markerIcon:Hide()
+    btn.markerIcon = markerIcon
 
-    local highlight = btn:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetAllPoints()
-    highlight:SetColorTexture(1, 1, 1, 0.15)
+    local progressText = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    progressText:SetPoint("BOTTOM", btn, "BOTTOM", 0, 2)
+    progressText:SetTextColor(1, 1, 1)
+    btn.progressText = progressText
 
-    local nameText = border:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    nameText:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 2, 2)
-    nameText:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
-    nameText:SetJustifyH("CENTER")
-    nameText:SetWordWrap(false)
-    nameText:SetTextColor(1, 0.92, 0.6)
+    local nameText = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    nameText:SetWordWrap(true)
+    if nameText.SetMaxLines then
+        nameText:SetMaxLines(2)
+    end
+    nameText:SetShadowColor(0, 0, 0, 1)
+    nameText:SetShadowOffset(1, -1)
+    nameText:SetTextColor(unpack(NAME_NORMAL))
     btn.nameText = nameText
 
     btn:SetScript("PreClick", function(self, mouseButton, down)
@@ -211,10 +279,17 @@ function ns.UpdateTargetHighlights()
     local targetName = ns.SafeUnitName("target")
     for _, btn in ipairs(buttons) do
         if btn:IsShown() and btn.mobName then
-            if targetName and targetName == btn.mobName then
-                btn.border:SetBackdropBorderColor(1.0, 0.82, 0.1, 1.0)
+            local isTarget = targetName and targetName == btn.mobName
+            btn.ring:SetVertexColor(unpack(isTarget and RING_TARGET or RING_NORMAL))
+            btn.nameText:SetTextColor(unpack(isTarget and NAME_TARGET or NAME_NORMAL))
+
+            local unit = ns.FindVisibleUnitByName(btn.mobName)
+            local idx = unit and ns.ReadRaidMarker(unit)
+            if idx and SetRaidTargetIconTexture then
+                SetRaidTargetIconTexture(btn.markerIcon, idx)
+                btn.markerIcon:Show()
             else
-                btn.border:SetBackdropBorderColor(0.35, 0.75, 1.0, 0.85)
+                btn.markerIcon:Hide()
             end
         end
     end
@@ -342,46 +417,81 @@ function ns.UpdateBar()
     local size = ns.db.buttonSize or 44
     local spacing = ns.db.spacing or 6
     local vertical = (ns.db.orientation == "VERTICAL")
+    local labelWidth = vertical and 130 or (size + spacing + 14)
+    local labelHeight = 24
+    local pad = vertical and 0 or math.floor((labelWidth - size) / 2)
+    local stepX = size + spacing + 14
+    local stepY = size + spacing
 
+    -- Buttons behalten ihren Mob, damit das Portrait nicht verloren geht
+    local shownNames = {}
+    for i = 1, count do
+        shownNames[list[i].name] = true
+    end
+    local byName, free = {}, {}
     for i = 1, MAX_POOL_BUTTONS do
         local btn = buttons[i]
-        if i <= count then
-            local entry = list[i]
-            btn:SetSize(size, size)
-            btn:ClearAllPoints()
-            if vertical then
-                btn:SetPoint("TOPLEFT", barFrame, "TOPLEFT", 0, -((i - 1) * (size + spacing)))
-            else
-                btn:SetPoint("TOPLEFT", barFrame, "TOPLEFT", (i - 1) * (size + spacing), 0)
-            end
-
-            btn.mobName = entry.name
-            btn.questTitle = entry.questTitle
-            btn.objectiveText = entry.objectiveText
-            btn.nameText:SetText(entry.name)
-            btn:SetAttribute("macrotext1", BuildMacroText(entry))
-            SetPortrait(btn, entry)
-            btn:Show()
+        if btn.mobName and shownNames[btn.mobName] and not byName[btn.mobName] then
+            byName[btn.mobName] = btn
         else
             btn.mobName = nil
-            btn:SetAttribute("macrotext1", "")
-            btn:Hide()
+            btn.portraitName = nil
+            table.insert(free, btn)
         end
     end
 
+    for slot = 1, count do
+        local entry = list[slot]
+        local btn = byName[entry.name] or table.remove(free, 1)
+        LayoutButton(btn, size, vertical, labelWidth)
+        btn:ClearAllPoints()
+        if vertical then
+            btn:SetPoint("TOPLEFT", barFrame, "TOPLEFT", 0, -((slot - 1) * stepY))
+        else
+            btn:SetPoint("TOPLEFT", barFrame, "TOPLEFT", pad + (slot - 1) * stepX, 0)
+        end
+        btn.mobName = entry.name
+        btn.questTitle = entry.questTitle
+        btn.objectiveText = entry.objectiveText
+        btn.nameText:SetText(entry.name)
+        btn.progressText:SetText(ProgressOf(entry))
+        btn:SetAttribute("macrotext1", BuildMacroText(entry))
+        SetPortrait(btn, entry)
+        btn:Show()
+    end
+    for _, btn in ipairs(free) do
+        btn:SetAttribute("macrotext1", "")
+        btn.markerIcon:Hide()
+        btn:Hide()
+    end
+
+    local showPlaceholder = false
     if count > 0 then
-        local totalW = vertical and size or (count * size + (count - 1) * spacing)
-        local totalH = vertical and (count * size + (count - 1) * spacing) or size
+        local totalW, totalH
+        if vertical then
+            totalW = size + 6 + labelWidth
+            totalH = count * size + (count - 1) * spacing
+        else
+            totalW = pad * 2 + count * size + (count - 1) * (stepX - size)
+            totalH = size + labelHeight
+        end
         barFrame:SetSize(totalW, totalH)
         barFrame:Show()
     elseif not ns.db.locked then
-        barFrame:SetSize(size * 3, size)
+        barFrame:SetSize(math.max(size * 3, 150), size)
+        showPlaceholder = true
         barFrame:Show()
     else
         barFrame:Hide()
     end
+    if barFrame.placeholder then
+        barFrame.placeholder:SetShown(showPlaceholder)
+        barFrame.placeholderText:SetShown(showPlaceholder)
+        barFrame.placeholderText:SetText(ns.L.EMPTY_HINT)
+    end
 
     if headerBar then
+        headerBar:SetWidth(math.max(barFrame:GetWidth(), 140))
         if not ns.db.locked then
             headerBar:Show()
             barFrame:EnableMouse(true)
@@ -392,6 +502,7 @@ function ns.UpdateBar()
     end
 
     ns.UpdateTargetHighlights()
+end    ns.UpdateTargetHighlights()
 end
 
 function ns.InitUI()
@@ -408,18 +519,28 @@ function ns.InitUI()
         ns.StopBarMove()
     end)
 
-    headerBar = CreateFrame("Frame", nil, barFrame, "BackdropTemplate")
-    headerBar:SetHeight(16)
-    headerBar:SetPoint("BOTTOMLEFT", barFrame, "TOPLEFT", 0, 2)
-    headerBar:SetPoint("BOTTOMRIGHT", barFrame, "TOPRIGHT", 0, 2)
-    headerBar:SetBackdrop({
-        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        edgeSize = 8,
-        insets = { left = 2, right = 2, top = 2, bottom = 2 },
-    })
-    headerBar:SetBackdropColor(0.05, 0.2, 0.35, 0.85)
-    headerBar:SetBackdropBorderColor(0.35, 0.75, 1.0, 0.85)
+    -- Platzhalter, wenn die Leiste entsperrt und leer ist
+    local placeholder = barFrame:CreateTexture(nil, "BACKGROUND")
+    placeholder:SetAllPoints()
+    placeholder:SetColorTexture(0, 0, 0, 0.35)
+    placeholder:Hide()
+    barFrame.placeholder = placeholder
+    local placeholderText = barFrame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    placeholderText:SetPoint("CENTER")
+    placeholderText:Hide()
+    barFrame.placeholderText = placeholderText
+
+    headerBar = CreateFrame("Frame", nil, barFrame)
+    headerBar:SetHeight(18)
+    headerBar:SetPoint("BOTTOMLEFT", barFrame, "TOPLEFT", 0, 3)
+    local headerBg = headerBar:CreateTexture(nil, "BACKGROUND")
+    headerBg:SetAllPoints()
+    headerBg:SetColorTexture(0, 0, 0, 0.6)
+    local headerLine = headerBar:CreateTexture(nil, "BORDER")
+    headerLine:SetPoint("BOTTOMLEFT")
+    headerLine:SetPoint("BOTTOMRIGHT")
+    headerLine:SetHeight(1)
+    headerLine:SetColorTexture(1, 0.8, 0.2, 0.7)
     headerBar:EnableMouse(true)
     headerBar:RegisterForDrag("LeftButton")
     headerBar:SetScript("OnDragStart", function()
@@ -430,7 +551,7 @@ function ns.InitUI()
     end)
 
     headerText = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    headerText:SetPoint("CENTER")
+    headerText:SetPoint("LEFT", 6, 0)
     headerText:SetText(ns.L.HEADER_DRAG)
 
     for i = 1, MAX_POOL_BUTTONS do

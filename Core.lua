@@ -497,9 +497,12 @@ function ns.RefreshVisibleUnits()
     ns.InspectUnit("target")
     ns.InspectUnit("mouseover")
     ns.InspectUnit("focus")
+    if ns.RefreshPortraits then
+        ns.RefreshPortraits()
+    end
 end
 
--- Sucht eine sichtbare Einheit mit diesem Namen (fuer 3D-Portraits ohne lesbare GUID)
+-- Sucht eine sichtbare Einheit mit diesem Namen (fuer Portraits und Marker-Anzeige)
 function ns.FindVisibleUnitByName(name)
     local found
     local function Check(unit)
