@@ -50,7 +50,7 @@ local STRINGS = {
 
         BTN_TEST = "Toggle Test Mobs",
         BTN_RESET = "Reset Position",
-        SLASH_HINT = "Commands: /aqtm, /aqtm test, /aqtm lock, /aqtm scale, /aqtm size, /aqtm ping, /aqtm plates, /aqtm nearby, /aqtm scan, /aqtm apicheck, /aqtm forget",
+        SLASH_HINT = "Commands: /aqtm, /aqtm test, /aqtm lock, /aqtm add, /aqtm scale, /aqtm size, /aqtm ping, /aqtm plates, /aqtm nearby, /aqtm scan, /aqtm apicheck, /aqtm forget",
 
         TT_LEFT_TARGET = "Left-click: Target",
         TT_PLUS_PING = " + Ping",
@@ -67,6 +67,11 @@ local STRINGS = {
         MSG_POS_RESET = "Position reset.",
         MSG_SCALE = "Bar scale: %d%% (/aqtm scale 50-200)",
         MSG_SIZE = "Button size: %d (/aqtm size 24-96)",
+        MANUAL_TITLE = "Added manually",
+        MSG_ADDED = "Added to the bar: %s",
+        MSG_ADD_ALREADY = "Already on the bar: %s",
+        MSG_ADD_NO_TARGET = "No hostile target. Use /aqtm add with a hostile NPC targeted, or /aqtm add Name1 Name2 (names with spaces in \"quotes\" or separated by commas).",
+        MSG_ADD_COMBAT = "The bar updates after combat.",
         MSG_TEST_ON_NEARBY = "Test mode enabled (%d nearby mob(s) added).",
         MSG_TEST_ON_FALLBACK = "Test mode enabled (no nearby mobs found, using dummy mobs).",
         MSG_TEST_OFF = "Test mode disabled.",
@@ -133,7 +138,7 @@ local STRINGS = {
 
         BTN_TEST = "Test-Mobs umschalten",
         BTN_RESET = "Position zuruecksetzen",
-        SLASH_HINT = "Befehle: /aqtm, /aqtm test, /aqtm lock, /aqtm scale, /aqtm size, /aqtm ping, /aqtm plates, /aqtm nearby, /aqtm scan, /aqtm apicheck, /aqtm forget",
+        SLASH_HINT = "Befehle: /aqtm, /aqtm test, /aqtm lock, /aqtm add, /aqtm scale, /aqtm size, /aqtm ping, /aqtm plates, /aqtm nearby, /aqtm scan, /aqtm apicheck, /aqtm forget",
 
         TT_LEFT_TARGET = "Linksklick: Anvisieren",
         TT_PLUS_PING = " + Ping",
@@ -150,6 +155,11 @@ local STRINGS = {
         MSG_POS_RESET = "Position zurueckgesetzt.",
         MSG_SCALE = "Skalierung: %d%% (/aqtm scale 50-200)",
         MSG_SIZE = "Button-Groesse: %d (/aqtm size 24-96)",
+        MANUAL_TITLE = "Manuell hinzugefuegt",
+        MSG_ADDED = "Zur Leiste hinzugefuegt: %s",
+        MSG_ADD_ALREADY = "Schon in der Leiste: %s",
+        MSG_ADD_NO_TARGET = "Kein feindliches Ziel. Ziele einen feindlichen NPC an und nutze /aqtm add, oder /aqtm add Name1 Name2 (Namen mit Leerzeichen in \"Anfuehrungszeichen\" oder mit Komma trennen).",
+        MSG_ADD_COMBAT = "Die Leiste wird nach dem Kampf aktualisiert.",
         MSG_TEST_ON_NEARBY = "Test-Modus aktiviert (%d Mob(s) aus der Naehe hinzugefuegt).",
         MSG_TEST_ON_FALLBACK = "Test-Modus aktiviert (keine Mobs in der Naehe gefunden, nutze Platzhalter-Mobs).",
         MSG_TEST_OFF = "Test-Modus deaktiviert.",

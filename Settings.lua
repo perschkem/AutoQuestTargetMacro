@@ -371,6 +371,8 @@ function ns.InitSettings()
                 ns.SetButtonSize(num)
             end
             ns.Print(string.format(ns.L.MSG_SIZE, ns.db.buttonSize))
+        elseif cmd == "add" then
+            ns.AddToBar((msg or ""):match("^%s*%S+%s*(.*)$"))
         elseif cmd == "nearby" then
             ns.DumpNearby()
         elseif cmd == "scan" then

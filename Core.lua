@@ -184,7 +184,7 @@ end
 
 -- questID == false: Quest-Titel gesehen, aber nicht unsere Quest.
 local function IsEntryNeeded(entry)
-    if entry.isTest then
+    if entry.isTest or entry.isManual then
         return true
     end
     if entry.questID == false then
@@ -432,7 +432,7 @@ function ns.InspectUnit(unit, force)
         if not existing.creatureID then
             existing.creatureID = ExtractCreatureID(unit)
         end
-        if existing.isTest then
+        if existing.isTest or existing.isManual then
             return
         end
     end
@@ -537,7 +537,7 @@ function ns.PruneTimedOutMobs()
     local now = GetTime()
     local changed = false
     for name, entry in pairs(ns.trackedMobs) do
-        if not entry.isTest and (now - (entry.lastSeen or 0)) > timeout then
+        if not entry.isTest and not entry.isManual and (now - (entry.lastSeen or 0)) > timeout then
             ns.Debug("Timeout (" .. timeout .. "s), entferne: " .. name)
             ns.trackedMobs[name] = nil
             changed = true
@@ -553,6 +553,119 @@ function ns.DismissMob(mobName)
         ns.trackedMobs[mobName] = nil
         dismissedUntil[mobName] = GetTime() + 120 -- nicht sofort wieder einsammeln
         ns.RequestBarUpdate()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Manuell hinzufuegen (/aqtm add)
+-- Manuelle Eintraege bleiben, bis man sie per Rechtsklick entfernt.
+---------------------------------------------------------------------------
+
+-- 'Kobold Wolf' -> 2 Namen; Namen mit Leerzeichen in "..." oder mit Komma trennen
+local function ParseNameList(text)
+    local names = {}
+    text = text or ""
+    if text:find(",", 1, true) then
+        for part in text:gmatch("[^,]+") do
+            local name = part:gsub('"', ""):match("^%s*(.-)%s*$")
+            if name ~= "" then
+                table.insert(names, name)
+            end
+        end
+        return names
+    end
+    local i, len = 1, #text
+    while i <= len do
+        local c = text:sub(i, i)
+        if c:match("%s") then
+            i = i + 1
+        elseif c == '"' then
+            local close = text:find('"', i + 1, true) or (len + 1)
+            local name = text:sub(i + 1, close - 1):match("^%s*(.-)%s*$")
+            if name ~= "" then
+                table.insert(names, name)
+            end
+            i = close + 1
+        else
+            local stop = text:find('[%s"]', i) or (len + 1)
+            table.insert(names, text:sub(i, stop - 1))
+            i = stop
+        end
+    end
+    return names
+end
+
+-- Gross-/Kleinschreibung an einen sichtbaren Mob anpassen (/targetexact braucht den genauen Namen)
+local function ResolveVisibleName(typed)
+    local lower = typed:lower()
+    local foundName, foundUnit
+    local function Check(unit)
+        if foundName then
+            return
+        end
+        local name = ns.SafeUnitName(unit)
+        if name and name:lower() == lower then
+            foundName, foundUnit = name, unit
+        end
+    end
+    Check("target")
+    Check("mouseover")
+    Check("focus")
+    ForEachNameplateUnit(Check)
+    return foundName, foundUnit
+end
+
+local function AddManual(name, unit)
+    local now = GetTime()
+    dismissedUntil[name] = nil
+    negativeCache[name] = nil
+    local existing = ns.trackedMobs[name]
+    if existing then
+        existing.lastSeen = now
+        return false
+    end
+    ns.trackedMobs[name] = {
+        name = name,
+        creatureID = unit and ExtractCreatureID(unit) or nil,
+        questTitle = ns.L.MANUAL_TITLE,
+        firstSeen = now,
+        lastSeen = now,
+        isManual = true,
+    }
+    ns.Debug("Manuell hinzugefuegt: " .. name)
+    return true
+end
+
+-- Ohne Namen: aktuelles Ziel (muss ein angreifbarer NPC sein)
+function ns.AddToBar(text)
+    local names = ParseNameList(text)
+    if #names == 0 then
+        local name = ns.IsAttackableNPC("target") and ns.SafeUnitName("target") or nil
+        if not name or name == "" then
+            ns.Print(ns.L.MSG_ADD_NO_TARGET)
+            return
+        end
+        names = { name }
+    end
+    local added, already = {}, {}
+    for _, typed in ipairs(names) do
+        local name, unit = ResolveVisibleName(typed)
+        name = name or typed
+        if AddManual(name, unit) then
+            table.insert(added, name)
+        else
+            table.insert(already, name)
+        end
+    end
+    if #added > 0 then
+        ns.Print(string.format(ns.L.MSG_ADDED, table.concat(added, ", ")))
+        if InCombatLockdown() then
+            ns.Print(ns.L.MSG_ADD_COMBAT)
+        end
+        ns.RequestBarUpdate()
+    end
+    if #already > 0 then
+        ns.Print(string.format(ns.L.MSG_ADD_ALREADY, table.concat(already, ", ")))
     end
 end
 

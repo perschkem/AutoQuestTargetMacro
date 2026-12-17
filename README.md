@@ -12,7 +12,7 @@ Weiterentwicklung von [AutoQuestTargetMacro](https://github.com/perschkem/AutoQu
 - **Größe:** Skalierung, Button-Größe und Abstand in den Einstellungen oder per `/aqtm scale` und `/aqtm size`.
 - **Ein Klick:** `/cleartarget`, `/targetexact <Name>` und `/tm <Marker>`, optional `/ping`. Der Marker kommt nur dazu, wenn der Mob noch keinen hat (sonst würde `/tm` ihn wieder entfernen).
 - **Getappte Mobs** (die schon jemand anderem gehören) bekommen keinen Marker. Die Option lässt sich abschalten.
-- **Aufräumen:** Ist das Questziel erledigt, verschwindet der Mob. Hast du ihn 5 Minuten nicht gesehen, ebenfalls (einstellbar, 0 = nie). Rechtsklick entfernt ihn sofort.
+- **Aufräumen:** Ist das Questziel erledigt, verschwindet der Mob. Hast du ihn 5 Minuten nicht gesehen, ebenfalls (einstellbar, 0 = nie). Rechtsklick entfernt ihn sofort. Mit `/aqtm add` hinzugefügte Mobs bleiben, bis du sie per Rechtsklick entfernst (nicht über `/reload` hinaus).
 
 ## Installation
 
@@ -29,6 +29,8 @@ Wenn das alte **AutoQuestTargetMacro** noch installiert ist, deaktiviere es, den
 | Befehl | Wirkung |
 |---|---|
 | `/aqtm` | Einstellungen öffnen |
+| `/aqtm add` | Aktuelles feindliches Ziel zur Leiste hinzufügen |
+| `/aqtm add Name1 Name2` | Mobs per Name hinzufügen (Namen mit Leerzeichen in `"..."` oder mit Komma trennen) |
 | `/aqtm test` | Testmodus (bis zu 2 Mobs aus der Nähe) |
 | `/aqtm lock` / `unlock` | Leiste sperren/entsperren (Shift+Ziehen verschiebt immer) |
 | `/aqtm scale <50-200>` | Skalierung der ganzen Leiste in Prozent |
