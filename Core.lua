@@ -530,7 +530,10 @@ function ns.PruneTimedOutMobs()
     if not ns.db then
         return
     end
-    local timeout = ns.db.timeoutSeconds or 60
+    local timeout = ns.db.timeoutSeconds or 300
+    if timeout <= 0 then
+        return -- 0 = nie automatisch entfernen
+    end
     local now = GetTime()
     local changed = false
     for name, entry in pairs(ns.trackedMobs) do

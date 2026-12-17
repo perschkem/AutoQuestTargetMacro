@@ -12,7 +12,7 @@ Weiterentwicklung von [AutoQuestTargetMacro](https://github.com/perschkem/AutoQu
 - **Größe:** Skalierung, Button-Größe und Abstand in den Einstellungen oder per `/aqtm scale` und `/aqtm size`.
 - **Ein Klick:** `/cleartarget`, `/targetexact <Name>` und `/tm <Marker>`, optional `/ping`. Der Marker kommt nur dazu, wenn der Mob noch keinen hat (sonst würde `/tm` ihn wieder entfernen).
 - **Getappte Mobs** (die schon jemand anderem gehören) bekommen keinen Marker. Die Option lässt sich abschalten.
-- **Aufräumen:** Ist das Questziel erledigt, verschwindet der Mob. Hast du ihn eine Weile (Timeout) nicht gesehen, ebenfalls. Rechtsklick entfernt ihn sofort.
+- **Aufräumen:** Ist das Questziel erledigt, verschwindet der Mob. Hast du ihn 5 Minuten nicht gesehen, ebenfalls (einstellbar, 0 = nie). Rechtsklick entfernt ihn sofort.
 
 ## Installation
 

@@ -267,7 +267,7 @@ function ns.InitSettings()
         function(v) ns.db.orientation = v; ns.RequestBarUpdate() end
     )), 42)
 
-    PlaceRight(Track(CreateSlider(panelFrame, "OPT_TIMEOUT", 15, 180, 5,
+    PlaceRight(Track(CreateSlider(panelFrame, "OPT_TIMEOUT", 0, 600, 30,
         function() return ns.db.timeoutSeconds end,
         function(v) ns.db.timeoutSeconds = v end
     )), 60)

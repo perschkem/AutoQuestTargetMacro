@@ -16,7 +16,7 @@ ns.DEFAULTS = {
 
     autoEnablePlates = true,  -- feindliche Namensplaketten einschalten (noetig, um Mobs in der Naehe zu sehen)
 
-    timeoutSeconds = 60,
+    timeoutSeconds = 300,     -- Sekunden ohne Sichtkontakt bis zum Entfernen, 0 = nie
     maxButtons = 8,
     buttonSize = 44,
     spacing = 3,
@@ -145,6 +145,13 @@ function ns.InitDB()
         if AutoQuestTargetMarkDB[k] == nil then
             AutoQuestTargetMarkDB[k] = v
         end
+    end
+    -- Migration: alter Standard (60 s) war zu kurz -> neuer Standard
+    if (AutoQuestTargetMarkDB.dbVersion or 1) < 2 then
+        if AutoQuestTargetMarkDB.timeoutSeconds == 60 then
+            AutoQuestTargetMarkDB.timeoutSeconds = ns.DEFAULTS.timeoutSeconds
+        end
+        AutoQuestTargetMarkDB.dbVersion = 2
     end
     if type(AutoQuestTargetMarkDB.learned) ~= "table" then
         AutoQuestTargetMarkDB.learned = {}
