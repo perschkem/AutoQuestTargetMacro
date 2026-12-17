@@ -277,9 +277,19 @@ function ns.InitSettings()
         function(v) ns.db.maxButtons = v; ns.RequestBarUpdate() end
     )), 60)
 
-    PlaceRight(Track(CreateSlider(panelFrame, "OPT_BUTTON_SIZE", 32, 64, 2,
+    PlaceRight(Track(CreateSlider(panelFrame, "OPT_SCALE", 50, 200, 5,
+        function() return math.floor((ns.db.scale or 1) * 100 + 0.5) end,
+        function(v) ns.SetBarScalePercent(v) end
+    )), 60)
+
+    PlaceRight(Track(CreateSlider(panelFrame, "OPT_BUTTON_SIZE", 24, 96, 2,
         function() return ns.db.buttonSize end,
-        function(v) ns.db.buttonSize = v; ns.RequestBarUpdate() end
+        function(v) ns.SetButtonSize(v) end
+    )), 60)
+
+    PlaceRight(Track(CreateSlider(panelFrame, "OPT_SPACING", 0, 20, 1,
+        function() return ns.db.spacing end,
+        function(v) ns.db.spacing = v; ns.RequestBarUpdate() end
     )), 60)
 
     local testBtn = CreateFrame("Button", nil, panelFrame, "UIPanelButtonTemplate")
@@ -324,6 +334,7 @@ function ns.InitSettings()
     SLASH_AUTOQUESTTARGETMARK3 = "/autoquesttargetmark"
     SlashCmdList["AUTOQUESTTARGETMARK"] = function(msg)
         local cmd = (msg or ""):lower():match("^%s*(%S*)") or ""
+        local num = tonumber((msg or ""):match("^%s*%S+%s+(%-?[%d%.]+)"))
         if cmd == "lock" then
             ns.db.locked = true
             ns.RequestBarUpdate()
@@ -350,6 +361,16 @@ function ns.InitSettings()
             ns.db.autoEnablePlates = not ns.db.autoEnablePlates
             ns.Print(ns.L.OPT_AUTO_PLATES .. ": " .. (ns.db.autoEnablePlates and "AN/ON" or "AUS/OFF"))
             ns.CheckNameplates()
+        elseif cmd == "scale" then
+            if num then
+                ns.SetBarScalePercent(num)
+            end
+            ns.Print(string.format(ns.L.MSG_SCALE, math.floor((ns.db.scale or 1) * 100 + 0.5)))
+        elseif cmd == "size" then
+            if num then
+                ns.SetButtonSize(num)
+            end
+            ns.Print(string.format(ns.L.MSG_SIZE, ns.db.buttonSize))
         elseif cmd == "scan" then
             ns.DumpTooltip()
         elseif cmd == "forget" then

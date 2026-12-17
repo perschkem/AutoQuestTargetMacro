@@ -8,6 +8,8 @@ Weiterentwicklung von [AutoQuestTargetMacro](https://github.com/perschkem/AutoQu
 
 - **Questmobs erkennen:** Das Addon liest den Unit-Tooltip (`C_TooltipInfo.GetUnit`, Zeilentyp 17 = Questtitel mit Quest-ID, 8 = Questziel) und gleicht ihn mit dem Questlog ab. Mobs werden über Namensplaketten, Mouseover, dein Ziel, Fokus und die Ziele deiner Gruppe gefunden.
 - **Lernt mit:** Jede erkannte Zuordnung „Questziel → Mobname“ wird gespeichert. Im Kampf ist der Tooltip oft „secret“, dann erkennt das Addon die Mobs trotzdem über diese gespeicherte Zuordnung.
+- **Verschieben:** Shift gedrückt halten und die Leiste ziehen, auch wenn sie gesperrt ist (nicht im Kampf). Shift+Klick nimmt nichts ins Ziel.
+- **Größe:** Skalierung, Button-Größe und Abstand in den Einstellungen oder per `/aqtm scale` und `/aqtm size`.
 - **Ein Klick:** `/cleartarget`, `/targetexact <Name>` und `/tm <Marker>`, optional `/ping`. Der Marker kommt nur dazu, wenn der Mob noch keinen hat (sonst würde `/tm` ihn wieder entfernen).
 - **Getappte Mobs** (die schon jemand anderem gehören) bekommen keinen Marker. Die Option lässt sich abschalten.
 - **Aufräumen:** Ist das Questziel erledigt, verschwindet der Mob. Hast du ihn eine Weile (Timeout) nicht gesehen, ebenfalls. Rechtsklick entfernt ihn sofort.
@@ -28,7 +30,9 @@ Wenn das alte **AutoQuestTargetMacro** noch installiert ist, deaktiviere es, den
 |---|---|
 | `/aqtm` | Einstellungen öffnen |
 | `/aqtm test` | Testmodus (bis zu 2 Mobs aus der Nähe) |
-| `/aqtm lock` / `unlock` | Leiste sperren/entsperren |
+| `/aqtm lock` / `unlock` | Leiste sperren/entsperren (Shift+Ziehen verschiebt immer) |
+| `/aqtm scale <50-200>` | Skalierung der ganzen Leiste in Prozent |
+| `/aqtm size <24-96>` | Größe der Buttons |
 | `/aqtm ping` | Ping an/aus |
 | `/aqtm plates` | Automatisches Einschalten der feindlichen Namensplaketten an/aus |
 | `/aqtm scan` | Tooltip-Zeilen von Ziel/Mouseover im Chat ausgeben (Fehlersuche) |

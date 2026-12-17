@@ -8,7 +8,7 @@ local STRINGS = {
         SEC_LAYOUT = "Bar & Timer",
 
         OPT_ENABLED = "Enable Addon",
-        OPT_LOCKED = "Lock Bar (not movable)",
+        OPT_LOCKED = "Lock Bar (Shift+drag still moves it)",
         OPT_PING_ENABLED = "Send ping on click",
         OPT_PING_HINT = "(Only if the client has a ping system)",
         OPT_PING_TYPE = "Ping Type",
@@ -22,6 +22,8 @@ local STRINGS = {
         OPT_TIMEOUT = "Hide Timeout (sec)",
         OPT_MAX_BUTTONS = "Max Buttons",
         OPT_BUTTON_SIZE = "Button Size",
+        OPT_SCALE = "Bar Scale (%)",
+        OPT_SPACING = "Button Spacing",
 
         PING_auto = "Auto (Smart)",
         PING_attack = "Attack",
@@ -47,12 +49,13 @@ local STRINGS = {
 
         BTN_TEST = "Toggle Test Mobs",
         BTN_RESET = "Reset Position",
-        SLASH_HINT = "Commands: /aqtm, /aqtm test, /aqtm lock, /aqtm ping, /aqtm plates, /aqtm scan, /aqtm apicheck, /aqtm forget",
+        SLASH_HINT = "Commands: /aqtm, /aqtm test, /aqtm lock, /aqtm scale, /aqtm size, /aqtm ping, /aqtm plates, /aqtm scan, /aqtm apicheck, /aqtm forget",
 
         TT_LEFT_TARGET = "Left-click: Target",
         TT_PLUS_PING = " + Ping",
         TT_PLUS_MARKER = " + Marker",
         TT_RIGHT_DISMISS = "Right-click: Remove from bar",
+        TT_SHIFT_DRAG = "Shift+drag: Move bar",
 
         MSG_LOCKED = "Bar locked.",
         MSG_UNLOCKED = "Bar unlocked.",
@@ -61,6 +64,8 @@ local STRINGS = {
         MSG_DEBUG_ON = "Debug: ON",
         MSG_DEBUG_OFF = "Debug: OFF",
         MSG_POS_RESET = "Position reset.",
+        MSG_SCALE = "Bar scale: %d%% (/aqtm scale 50-200)",
+        MSG_SIZE = "Button size: %d (/aqtm size 24-96)",
         MSG_TEST_ON_NEARBY = "Test mode enabled (%d nearby mob(s) added).",
         MSG_TEST_ON_FALLBACK = "Test mode enabled (no nearby mobs found, using dummy mobs).",
         MSG_TEST_OFF = "Test mode disabled.",
@@ -85,7 +90,7 @@ local STRINGS = {
         SEC_LAYOUT = "Leiste & Timer",
 
         OPT_ENABLED = "Addon aktivieren",
-        OPT_LOCKED = "Leiste sperren (nicht verschiebbar)",
+        OPT_LOCKED = "Leiste sperren (Shift+Ziehen verschiebt trotzdem)",
         OPT_PING_ENABLED = "Ping beim Anklicken senden",
         OPT_PING_HINT = "(Nur wenn der Client ein Ping-System hat)",
         OPT_PING_TYPE = "Ping-Typ",
@@ -99,6 +104,8 @@ local STRINGS = {
         OPT_TIMEOUT = "Ausblend-Timeout (Sek.)",
         OPT_MAX_BUTTONS = "Max. Buttons",
         OPT_BUTTON_SIZE = "Button-Groesse",
+        OPT_SCALE = "Skalierung der Leiste (%)",
+        OPT_SPACING = "Abstand zwischen Buttons",
 
         PING_auto = "Auto (Smart)",
         PING_attack = "Angreifen (Attack)",
@@ -124,12 +131,13 @@ local STRINGS = {
 
         BTN_TEST = "Test-Mobs umschalten",
         BTN_RESET = "Position zuruecksetzen",
-        SLASH_HINT = "Befehle: /aqtm, /aqtm test, /aqtm lock, /aqtm ping, /aqtm plates, /aqtm scan, /aqtm apicheck, /aqtm forget",
+        SLASH_HINT = "Befehle: /aqtm, /aqtm test, /aqtm lock, /aqtm scale, /aqtm size, /aqtm ping, /aqtm plates, /aqtm scan, /aqtm apicheck, /aqtm forget",
 
         TT_LEFT_TARGET = "Linksklick: Anvisieren",
         TT_PLUS_PING = " + Ping",
         TT_PLUS_MARKER = " + Marker",
         TT_RIGHT_DISMISS = "Rechtsklick: Aus Leiste entfernen",
+        TT_SHIFT_DRAG = "Shift+Ziehen: Leiste verschieben",
 
         MSG_LOCKED = "Leiste gesperrt.",
         MSG_UNLOCKED = "Leiste entsperrt.",
@@ -138,6 +146,8 @@ local STRINGS = {
         MSG_DEBUG_ON = "Debug: AN",
         MSG_DEBUG_OFF = "Debug: AUS",
         MSG_POS_RESET = "Position zurueckgesetzt.",
+        MSG_SCALE = "Skalierung: %d%% (/aqtm scale 50-200)",
+        MSG_SIZE = "Button-Groesse: %d (/aqtm size 24-96)",
         MSG_TEST_ON_NEARBY = "Test-Modus aktiviert (%d Mob(s) aus der Naehe hinzugefuegt).",
         MSG_TEST_ON_FALLBACK = "Test-Modus aktiviert (keine Mobs in der Naehe gefunden, nutze Platzhalter-Mobs).",
         MSG_TEST_OFF = "Test-Modus deaktiviert.",

@@ -81,6 +81,19 @@ local function CreateMobButton(index)
     btn:RegisterForClicks("AnyUp", "AnyDown")
     btn:SetAttribute("type1", "macro")
     btn:SetAttribute("macrotext1", "")
+    -- Mit gedrueckter Shift-Taste macht der Linksklick nichts: Shift+Ziehen verschiebt nur die Leiste
+    btn:SetAttribute("shift-type1", "macro")
+    btn:SetAttribute("shift-macrotext1", "")
+    btn:RegisterForDrag("LeftButton")
+    btn:SetScript("OnDragStart", function()
+        if IsShiftKeyDown() then
+            GameTooltip:Hide()
+            ns.StartBarMove(true)
+        end
+    end)
+    btn:SetScript("OnDragStop", function()
+        ns.StopBarMove()
+    end)
 
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -132,7 +145,7 @@ local function CreateMobButton(index)
     btn.nameText = nameText
 
     btn:SetScript("PreClick", function(self, mouseButton, down)
-        if mouseButton ~= "LeftButton" or not MatchesClickPhase(down) then
+        if mouseButton ~= "LeftButton" or IsShiftKeyDown() or not MatchesClickPhase(down) then
             return
         end
         if not InCombatLockdown() and self.mobName then
@@ -146,6 +159,9 @@ local function CreateMobButton(index)
     btn:SetScript("PostClick", function(self, mouseButton, down)
         if not MatchesClickPhase(down) then
             return
+        end
+        if mouseButton == "LeftButton" and IsShiftKeyDown() then
+            return -- Shift+Klick/Ziehen = verschieben, kein Anvisieren
         end
         ns.Debug("PostClick: " .. tostring(self.mobName) .. " (" .. tostring(mouseButton) .. ")")
         if mouseButton == "LeftButton" then
@@ -179,6 +195,7 @@ local function CreateMobButton(index)
             .. (ns.db.raidMarkerEnabled and ns.L.TT_PLUS_MARKER or "")
         GameTooltip:AddLine(leftAction, 0.7, 1, 0.7)
         GameTooltip:AddLine(ns.L.TT_RIGHT_DISMISS, 0.8, 0.6, 0.6)
+        GameTooltip:AddLine(ns.L.TT_SHIFT_DRAG, 0.6, 0.8, 1)
         GameTooltip:Show()
     end)
 
@@ -226,6 +243,20 @@ function ns.RequestBarUpdate()
     ns.UpdateBar()
 end
 
+local function Clamp(v, lo, hi)
+    return math.max(lo, math.min(hi, v))
+end
+
+function ns.SetBarScalePercent(pct)
+    ns.db.scale = Clamp(math.floor(pct + 0.5), 50, 200) / 100
+    ns.RequestBarUpdate()
+end
+
+function ns.SetButtonSize(size)
+    ns.db.buttonSize = Clamp(math.floor(size + 0.5), 24, 96)
+    ns.RequestBarUpdate()
+end
+
 function ns.SavePosition()
     if not barFrame or not ns.db then
         return
@@ -235,6 +266,30 @@ function ns.SavePosition()
     ns.db.relativePoint = relativePoint or "CENTER"
     ns.db.x = math.floor((x or 0) + 0.5)
     ns.db.y = math.floor((y or 0) + 0.5)
+end
+
+-- Verschieben: ohne Sperre normal ziehen, mit Shift immer (auch wenn gesperrt).
+-- Nicht im Kampf: die Leiste enthaelt sichere Buttons.
+function ns.StartBarMove(requireShift)
+    if not barFrame or InCombatLockdown() then
+        return
+    end
+    if requireShift and not IsShiftKeyDown() then
+        return
+    end
+    if not requireShift and ns.db.locked and not IsShiftKeyDown() then
+        return
+    end
+    barFrame:StartMoving()
+    barFrame.isMoving = true
+end
+
+function ns.StopBarMove()
+    if barFrame and barFrame.isMoving then
+        barFrame:StopMovingOrSizing()
+        barFrame.isMoving = false
+        ns.SavePosition()
+    end
 end
 
 function ns.ResetPosition()
@@ -346,14 +401,11 @@ function ns.InitUI()
     barFrame:SetMovable(true)
     barFrame:SetClampedToScreen(true)
     barFrame:RegisterForDrag("LeftButton")
-    barFrame:SetScript("OnDragStart", function(self)
-        if not ns.db.locked and not InCombatLockdown() then
-            self:StartMoving()
-        end
+    barFrame:SetScript("OnDragStart", function()
+        ns.StartBarMove(false)
     end)
-    barFrame:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        ns.SavePosition()
+    barFrame:SetScript("OnDragStop", function()
+        ns.StopBarMove()
     end)
 
     headerBar = CreateFrame("Frame", nil, barFrame, "BackdropTemplate")
@@ -371,13 +423,10 @@ function ns.InitUI()
     headerBar:EnableMouse(true)
     headerBar:RegisterForDrag("LeftButton")
     headerBar:SetScript("OnDragStart", function()
-        if not ns.db.locked and not InCombatLockdown() then
-            barFrame:StartMoving()
-        end
+        ns.StartBarMove(false)
     end)
     headerBar:SetScript("OnDragStop", function()
-        barFrame:StopMovingOrSizing()
-        ns.SavePosition()
+        ns.StopBarMove()
     end)
 
     headerText = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
